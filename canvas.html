@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Drawing canvas</title>
+<style>
+  body { margin: 0; font-family: -apple-system, sans-serif; background: #f2f0eb; color: #222; }
+  #bar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; flex-wrap: wrap; }
+  #bar input[type=text] { flex: 1; min-width: 240px; padding: 8px; font-size: 16px; }
+  button { padding: 8px 14px; font-size: 16px; }
+  #wrap { display: flex; gap: 14px; padding: 0 14px 14px; align-items: flex-start; }
+  canvas { background: #fff; border: 1px solid #bbb; touch-action: none; }
+  #c { width: 520px; height: 520px; }
+  #guide { width: 290px; height: 290px; background: #fff; border: 1px solid #bbb; object-fit: contain; }
+  #status { font-size: 14px; color: #555; }
+  #side { display: grid; grid-template-columns: 290px 290px; gap: 10px; align-content: start; }
+  #lightView { width: 290px; height: 290px; background: #fff; border: 1px solid #bbb; }
+  #lightCtl { grid-column: 1 / span 2; width: 590px; display: flex; gap: 14px; align-items: center; background: #fff; border: 1px solid #bbb; padding: 8px; box-sizing: border-box; }
+  #dial { width: 140px; height: 140px; touch-action: none; border: 0; }
+  #lightCtl .r { flex: 1; font-size: 13px; color: #555; }
+  #lightCtl input[type=range] { width: 100%; }
+  #lightInfo { font-size: 12px; color: #777; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <input id="prompt" type="text" value="mandio, 1girl, solo, portrait,looking at viewer, upper body,centered, face focus, anime face, front view, looking at viewer, cel shading, flat color, hard-edged shadow on face, shadow under bangs, shadow on neck, two-tone skin shading, clean lineart, plain white background, masterpiece, best quality">
+  <button id="undo">Undo</button>
+  <button id="clear">Clear</button>
+  <label><input id="panel" type="checkbox" checked> on-screen panel (baseline)</label>
+  <span id="status">connecting...</span>
+</div>
+<div id="wrap">
+  <canvas id="c" width="1024" height="1024"></canvas>
+  <div id="side">
+    <img id="guide" alt="guidance">
+    <canvas id="lightView" width="512" height="512"></canvas>
+    <div id="lightCtl">
+      <canvas id="dial" width="440" height="440"></canvas>
+      <div class="r">Brightness <b id="vInt">0.70</b>
+        <input id="int" type="range" min="0" max="1" step="0.01" value="0.7">
+        <div id="lightInfo">light: drag the sun</div></div>
+    </div>
+  </div>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const guide = document.getElementById('guide');
+const statusEl = document.getElementById('status');
+const promptEl = document.getElementById('prompt');
+const panelEl = document.getElementById('panel');
+let strokes = [];        // each stroke: array of [x, y, pressure, t]
+let current = null;
+let sendTimer = null;
+
+const ws = new WebSocket(`ws://${location.host}/ws`);
+ws.onopen = () => { statusEl.textContent = 'connected'; };
+ws.onclose = () => { statusEl.textContent = 'disconnected'; };
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.type === 'guidance') {
+    guide.src = 'data:image/png;base64,' + m.image;
+    statusEl.textContent = 'guidance updated (' + m.latency_ms + ' ms)';
+  } else if (m.type === 'base') {
+    lightBase = m.regions; drawLight();
+  } else if (m.type === 'shadow_image') {
+    const im = new Image();
+    im.onload = () => { lightPhoto = im; drawLight(); };
+    im.src = 'data:image/jpeg;base64,' + m.image;      // shadows drawn on the real guidance picture
+  } else if (m.type === 'shadow') {
+    lightShadow = m.polys; drawLight();
+    document.getElementById('lightInfo').textContent = m.polys.length + ' shapes - ' + m.ms + ' ms';
+  }
+};
+panelEl.onchange = () => {
+  const d = panelEl.checked ? 'block' : 'none';
+  guide.style.display = d; lightViewEl.style.display = d;   // shadow preview is guidance too: hidden in AR-only conditions
+};
+
+function send(obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function pos(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * canvas.width / r.width,
+          (e.clientY - r.top) * canvas.height / r.height];
+}
+
+function redraw() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#000';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    for (let i = 1; i < s.length; i++) {
+      ctx.lineWidth = 2 + 6 * s[i][2];
+      ctx.beginPath();
+      ctx.moveTo(s[i - 1][0], s[i - 1][1]);
+      ctx.lineTo(s[i][0], s[i][1]);
+      ctx.stroke();
+    }
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;  // ignore palm; pen and mouse only
+  canvas.setPointerCapture(e.pointerId);
+  const [x, y] = pos(e);
+  current = [[x, y, e.pressure || 0.5, performance.now()]];
+  clearTimeout(sendTimer);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!current) return;
+  const [x, y] = pos(e);
+  const p = [x, y, e.pressure || 0.5, performance.now()];
+  const prev = current[current.length - 1];
+  current.push(p);
+  ctx.strokeStyle = '#000';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2 + 6 * p[2];
+  ctx.beginPath();
+  ctx.moveTo(prev[0], prev[1]);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+});
+
+function endStroke() {
+  if (!current) return;
+  if (current.length > 1) {
+    strokes.push(current);
+    send({ type: 'stroke', t: Date.now(), points: current });
+    scheduleSend();
+  }
+  current = null;
+}
+canvas.addEventListener('pointerup', endStroke);
+canvas.addEventListener('pointercancel', endStroke);
+
+function scheduleSend() {
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(() => {
+    send({ type: 'canvas', prompt: promptEl.value, image: canvas.toDataURL('image/png') });
+  }, 400);  // send 0.4 s after the last stroke ends
+}
+
+document.getElementById('undo').onclick = () => {
+  strokes.pop(); redraw(); send({ type: 'undo', t: Date.now() }); scheduleSend();
+};
+document.getElementById('clear').onclick = () => {
+  strokes = []; redraw(); send({ type: 'clear', t: Date.now() });
+};
+
+// ---------- light dial: sun position + brightness -> shadow polygons from the server ----------
+const lightViewEl = document.getElementById('lightView'), lvc = lightViewEl.getContext('2d');
+let lightBase = [], lightShadow = [], lightLast = 0, lightTimer = null, lightPhoto = null;
+const L = { az: 315, el: 45, it: 0.7 };      // az = screen angle of the sun (deg, y down); el = 85 at centre -> 10 at rim
+const dialEl = document.getElementById('dial'), dc = dialEl.getContext('2d'), DR = 200, DC = 220;
+const FILL = { neck: '#f1c9a8', face: '#f8dcc2', hair: '#6b4a8f' }, SHADE = { neck: '#d9a07a', face: '#e5b08d', hair: '#3f2a5c' };
+function sub(p) { p.forEach(([x, y], i) => i ? lvc.lineTo(x, y) : lvc.moveTo(x, y)); lvc.closePath(); }
+function lpath(p, holes) { lvc.beginPath(); sub(p); (holes || []).forEach(sub); }
+function drawLight() {
+  lvc.fillStyle = '#fff'; lvc.fillRect(0, 0, 512, 512);
+  if (lightPhoto) { lvc.drawImage(lightPhoto, 0, 0, 512, 512); return; }   // real picture once available, generic head before
+  lightBase.forEach(r => { lpath(r.poly); lvc.fillStyle = FILL[r.region]; lvc.fill(); });
+  lightShadow.forEach(s => { lpath(s.poly, s.holes); lvc.fillStyle = SHADE[s.region]; lvc.fill('evenodd'); });
+  lightBase.forEach(r => { lpath(r.poly); lvc.strokeStyle = '#2a2a2a'; lvc.lineWidth = 2; lvc.stroke(); });
+}
+function drawDial() {
+  dc.clearRect(0, 0, 440, 440);
+  dc.fillStyle = '#efe9df'; dc.beginPath(); dc.arc(DC, DC, DR, 0, 7); dc.fill();
+  dc.strokeStyle = '#cfc7b8'; dc.lineWidth = 2;
+  [DR, DR * .66, DR * .33].forEach(r => { dc.beginPath(); dc.arc(DC, DC, r, 0, 7); dc.stroke(); });
+  dc.fillStyle = '#8a8272'; dc.font = '26px sans-serif'; dc.textAlign = 'center'; dc.fillText('face', DC, DC + 9);
+  const r = DR * (85 - L.el) / 75, a = L.az * Math.PI / 180, x = DC + r * Math.cos(a), y = DC + r * Math.sin(a);
+  dc.strokeStyle = 'rgba(217,121,43,.5)'; dc.lineWidth = 5; dc.beginPath(); dc.moveTo(DC, DC); dc.lineTo(x, y); dc.stroke();
+  const g = 0.35 + 0.65 * L.it; dc.fillStyle = `rgb(255,${Math.round(150 + 90 * g)},${Math.round(40 + 60 * g)})`;
+  dc.beginPath(); dc.arc(x, y, 30, 0, 7); dc.fill(); dc.strokeStyle = '#d9792b'; dc.lineWidth = 5; dc.stroke();
+}
+function sendLight(final) {
+  const now = performance.now();
+  if (!final && now - lightLast < 33) {            // throttle to ~30 Hz while dragging
+    if (!lightTimer) lightTimer = setTimeout(() => { lightTimer = null; sendLight(true); }, 33 - (now - lightLast));
+    return;
+  }
+  lightLast = now;
+  send({ type: 'light', az: L.az, el: L.el, intensity: L.it, t: Date.now() });
+}
+function dialFromPointer(e) {
+  const b = dialEl.getBoundingClientRect(), k = 440 / b.width;
+  const dx = (e.clientX - b.left) * k - DC, dy = (e.clientY - b.top) * k - DC;
+  L.az = ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360;
+  L.el = 85 - 75 * Math.min(1, Math.hypot(dx, dy) / DR);
+  drawDial(); sendLight(false);
+}
+let dialDrag = false;
+dialEl.addEventListener('pointerdown', (e) => { dialDrag = true; dialEl.setPointerCapture(e.pointerId); dialFromPointer(e); });
+dialEl.addEventListener('pointermove', (e) => { if (dialDrag) dialFromPointer(e); });
+dialEl.addEventListener('pointerup', () => { dialDrag = false; sendLight(true); });
+dialEl.addEventListener('pointercancel', () => { dialDrag = false; });
+const intEl = document.getElementById('int');
+intEl.addEventListener('input', () => {
+  L.it = +intEl.value; document.getElementById('vInt').textContent = L.it.toFixed(2); drawDial(); sendLight(false);
+});
+ws.addEventListener('open', () => sendLight(true));   // show the initial shadow as soon as connected
+drawDial(); drawLight();
+redraw();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+models/
+*.safetensors
+*.ckpt
+*.onnx
+logs/
+trial/
+*.png
+*.jpg
