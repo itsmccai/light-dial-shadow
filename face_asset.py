@@ -6,6 +6,7 @@ import numpy as np, cv2
 import light_shadow as ls
 
 FACE, HAIR, NECK = ls.FACE, ls.HAIR, ls.NECK
+NECK_H = 10.0      # neck surface sits low so the chin throws a visible shadow onto it
 
 def _dome(mask, height):
     """Inflate a mask into a dome whose outline is the mask outline (profile sqrt(2p - p^2) of the distance to the edge)."""
@@ -22,7 +23,14 @@ def build(clean_bgr, alpha, face_poly, neck_poly, nose, hair_dark=95, hair_ymax=
     shape = alpha.shape
     fg = alpha > 127
     face = _poly_mask(shape, face_poly)
-    neck = _poly_mask(shape, neck_poly) & fg & ~face
+    lab_L0 = cv2.cvtColor(clean_bgr, cv2.COLOR_BGR2LAB)[..., 0]
+    neck = _poly_mask(shape, neck_poly)
+    ys, xs = np.where(neck)
+    if len(ys):                                               # carry the neck straight up under the chin, so the chin can shadow it
+        x0, x1, y0 = xs.min() + 20, xs.max() - 20, ys.min()
+        up = np.zeros(shape, bool); up[max(0, y0 - 90):y0, max(0, x0):x1] = True
+        neck = neck | (up & (lab_L0 >= hair_dark))
+    neck = neck & fg & ~face
     lab_L = cv2.cvtColor(clean_bgr, cv2.COLOR_BGR2LAB)[..., 0]
     yy = np.mgrid[0:shape[0], 0:shape[1]][0]
     hair = fg & ~face & ~neck & (lab_L < hair_dark) & (yy < hair_ymax)
@@ -36,7 +44,7 @@ def build(clean_bgr, alpha, face_poly, neck_poly, nose, hair_dark=95, hair_ymax=
     h = np.zeros(shape, np.float32)
     h[face] = hf[face]
     h[hair] = hh[hair] + 28.0                      # hair sits on top of the head shell
-    h[neck] = 30.0
+    h[neck] = NECK_H
     lab = np.zeros(shape, np.uint8); lab[face] = FACE; lab[neck] = NECK; lab[hair] = HAIR
     return h, lab, dict(face=face, hair=hair, neck=neck, fg=fg)
 
@@ -77,9 +85,9 @@ def styled_polygons(h, lab, az, el, intensity, n=256, max_verts=14):
 # v2: continuous shadow field. Instead of a yes/no shadow mask we compute a signed field F (>0 = in shadow) that changes
 # smoothly with the light, smooth it per region and cut it at 0. Contours are round, and the shape morphs continuously
 # as the dial moves (no jumps). Face shadow is capped so a face is never all dark (anime colour blocks need a lit side).
-FACE_MAX_SHADOW = 0.55      # at most this fraction of the face may be in shadow
+FACE_MAX_SHADOW = 0.35      # at most this fraction of the face may be in shadow (hand-drawn anime faces keep most of the face lit)
 FACE_MIN_SHADOW = 0.03      # below this the shadow is dropped (no specks)
-HAIR_SHADOW = False         # hair shading off for now: the head shell is not a real hair shape
+HAIR_SHADOW = True          # hair gets large block shadows (from the head shell)
 
 def shadow_field(h, az, el, intensity, n=256):
     """Signed shadow field at n px: >0 shadow. max(form term, cast term); both continuous in the light."""
@@ -101,14 +109,15 @@ def shadow_field(h, az, el, intensity, n=256):
         cast = np.maximum(cast, hs[sy, sx] - (hs + s * tan_e + 1.0))
     return np.maximum(form, cast).astype(np.float32)
 
-def smooth_regions(F, lab, sigma=5.0):
+def smooth_regions(F, lab, sigma=5.0, sigma_hair=12.0):
     """Blur F inside each region only (normalised by the region mask), so shadows round off but never leak across regions."""
     out = np.zeros_like(F)
     for r in (FACE, HAIR, NECK):
         m = (lab == r).astype(np.float32)
         if not m.any(): continue
-        w = cv2.GaussianBlur(m, (0, 0), sigma) + 1e-6
-        out = np.where(lab == r, cv2.GaussianBlur(F * m, (0, 0), sigma) / w, out)
+        sg = sigma_hair if r == HAIR else sigma
+        w = cv2.GaussianBlur(m, (0, 0), sg) + 1e-6
+        out = np.where(lab == r, cv2.GaussianBlur(F * m, (0, 0), sg) / w, out)
     return out
 
 def shadow_mask(h, lab, az, el, intensity, n=256, sigma=5.0, min_area=250):
@@ -131,6 +140,6 @@ def shadow_mask(h, lab, az, el, intensity, n=256, sigma=5.0, min_area=250):
             if st[i, cv2.CC_STAT_AREA] >= min_area: out |= (cc == i)
     return out
 
-def styled_polygons2(h, lab, az, el, intensity, max_verts=16):
+def styled_polygons2(h, lab, az, el, intensity, max_verts=40):
     sh = shadow_mask(h, lab, az, el, intensity)
     return ls.polygons(sh, lab, max_verts=max_verts, min_frac=0.0015, min_hole_frac=0.002)

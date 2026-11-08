@@ -8,6 +8,7 @@ import numpy as np, cv2
 from PIL import Image
 import face_asset as fa
 
+HAIR_LIT = (18, 14, 11)        # BGR added to lit hair
 SHADE = {"face": (0.84, 0.78, 0.80), "hair": (0.74, 0.72, 0.80), "neck": (0.82, 0.78, 0.80)}   # BGR multipliers
 
 class FixedFaces:
@@ -31,10 +32,20 @@ class FixedFaces:
             import bgremove
             _, alpha = bgremove.remove_bg(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
             alpha = cv2.resize(np.asarray(alpha), (512, 512))
+        alpha = self._tidy_alpha(alpha)
         clean = img.copy(); clean[alpha <= 127] = 255
         h, lab, masks = fa.build(clean, alpha, ann["face_poly"], ann["neck_poly"], tuple(ann["nose"]))
         self.faces[name] = dict(clean=clean, h=h, lab=lab, masks=masks)
         return self.faces[name]
+
+    @staticmethod
+    def _tidy_alpha(alpha, thr=200, r=7):
+        """Soft matte -> clean silhouette: strict threshold, open away thin strands (e.g. a wall shadow the matting kept), keep the biggest piece."""
+        m = (alpha > thr).astype(np.uint8)
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+        n, cc, st, _ = cv2.connectedComponentsWithStats(m)
+        if n > 1: m = (cc == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+        return m * 255
 
     def info(self, name):
         f = self._load(name)
@@ -57,7 +68,7 @@ class FixedFaces:
         return reply
 
     def render_jpeg(self, name, reply, quality=88):
-        f = self._load(name); img = f["clean"].astype(np.float32); lab = f["lab"]
+        f = self._load(name); img = f["clean"].astype(np.float32); lab = f["lab"]; hair_shadow = np.zeros(lab.shape, bool)
         for p in reply["polys"]:
             m = np.zeros(lab.shape, np.uint8)
             cv2.fillPoly(m, [np.array(p["poly"], np.int32)], 1)
@@ -65,5 +76,9 @@ class FixedFaces:
             region = {"face": fa.FACE, "hair": fa.HAIR, "neck": fa.NECK}[p["region"]]
             m = m.astype(bool) & (lab == region)
             img[m] *= np.array(SHADE[p["region"]], np.float32)
+            if region == fa.HAIR: hair_shadow |= m
+        if hair_shadow.any():          # black hair hides a multiply shadow, so the LIT hair is lifted instead (a cool sheen)
+            lit = (lab == fa.HAIR) & ~hair_shadow
+            img[lit] += np.array(HAIR_LIT, np.float32)
         ok, buf = cv2.imencode(".jpg", np.clip(img, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
         return buf.tobytes()

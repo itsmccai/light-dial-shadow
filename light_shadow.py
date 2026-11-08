@@ -35,7 +35,9 @@ def height_field(n=N):
 
 def light_vec(az_deg, el_deg):
     a, e = np.radians(az_deg), np.radians(el_deg)
-    return np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)], np.float32)
+    # az is a SCREEN angle (0 right, 90 down, y down) but shade() works with y pointing up, so flip y here:
+    # sun at the top of the dial must light the face from above (shadows fall downward).
+    return np.array([np.cos(e) * np.cos(a), -np.cos(e) * np.sin(a), np.sin(e)], np.float32)
 
 _grid = {}
 def shade(h, az, el, intensity):
