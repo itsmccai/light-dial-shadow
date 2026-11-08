@@ -48,7 +48,7 @@ class FixedFaces:
             if key in self.cache:
                 self.cache.move_to_end(key); return self.cache[key]
         t0 = time.perf_counter()
-        polys = fa.styled_polygons(f["h"], f["lab"], az, el, intensity)
+        polys = fa.styled_polygons2(f["h"], f["lab"], az, el, intensity)
         reply = {"type": "shadow", "az": az, "el": el, "intensity": intensity, "polys": polys,
                  "order": [p["region"] for p in polys], "ms": int((time.perf_counter() - t0) * 1000), "face": name}
         with self.lock:

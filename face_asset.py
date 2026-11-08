@@ -71,3 +71,66 @@ def styled_polygons(h, lab, az, el, intensity, n=256, max_verts=14):
     sh = cv2.resize(sh.astype(np.uint8), (512, 512), interpolation=cv2.INTER_NEAREST).astype(bool)
     sh = stylize(sh, lab)
     return ls.polygons(sh, lab, max_verts=max_verts, min_frac=0.0015, min_hole_frac=0.002)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# v2: continuous shadow field. Instead of a yes/no shadow mask we compute a signed field F (>0 = in shadow) that changes
+# smoothly with the light, smooth it per region and cut it at 0. Contours are round, and the shape morphs continuously
+# as the dial moves (no jumps). Face shadow is capped so a face is never all dark (anime colour blocks need a lit side).
+FACE_MAX_SHADOW = 0.55      # at most this fraction of the face may be in shadow
+FACE_MIN_SHADOW = 0.03      # below this the shadow is dropped (no specks)
+HAIR_SHADOW = False         # hair shading off for now: the head shell is not a real hair shape
+
+def shadow_field(h, az, el, intensity, n=256):
+    """Signed shadow field at n px: >0 shadow. max(form term, cast term); both continuous in the light."""
+    hs = cv2.resize(h, (n, n), interpolation=cv2.INTER_AREA) * (n / 512.0)
+    L = ls.light_vec(az, el)
+    gy, gx = np.gradient(hs)
+    nx, ny, nz = -gx, +gy, np.ones_like(hs)
+    nrm = np.sqrt(nx ** 2 + ny ** 2 + nz ** 2)
+    d = (nx * L[0] + ny * L[1] + nz * L[2]) / nrm
+    form = (0.62 * (1 - intensity) - d) * 40.0
+    hx, hy = L[0], -L[1]; hn = max(float(np.hypot(hx, hy)), 1e-4)
+    dx, dy, tan_e = hx / hn, hy / hn, L[2] / hn
+    if n not in ls._grid: ls._grid[n] = np.mgrid[0:n, 0:n]
+    yy, xx = ls._grid[n]
+    cast = np.full(hs.shape, -50.0, np.float32)
+    for s in range(1, int(70 * n / 256), 2):
+        sx = np.clip((xx + dx * s).round().astype(np.int32), 0, n - 1)
+        sy = np.clip((yy + dy * s).round().astype(np.int32), 0, n - 1)
+        cast = np.maximum(cast, hs[sy, sx] - (hs + s * tan_e + 1.0))
+    return np.maximum(form, cast).astype(np.float32)
+
+def smooth_regions(F, lab, sigma=5.0):
+    """Blur F inside each region only (normalised by the region mask), so shadows round off but never leak across regions."""
+    out = np.zeros_like(F)
+    for r in (FACE, HAIR, NECK):
+        m = (lab == r).astype(np.float32)
+        if not m.any(): continue
+        w = cv2.GaussianBlur(m, (0, 0), sigma) + 1e-6
+        out = np.where(lab == r, cv2.GaussianBlur(F * m, (0, 0), sigma) / w, out)
+    return out
+
+def shadow_mask(h, lab, az, el, intensity, n=256, sigma=5.0, min_area=250):
+    F = shadow_field(h, az, el, intensity, n)
+    F = cv2.resize(F, (512, 512), interpolation=cv2.INTER_CUBIC)
+    F = smooth_regions(F, lab, sigma)
+    out = np.zeros(lab.shape, bool)
+    for r in (FACE, HAIR, NECK):
+        if r == HAIR and not HAIR_SHADOW: continue
+        reg = lab == r
+        if not reg.any(): continue
+        thr = 0.0
+        if r == FACE:
+            thr = max(0.0, float(np.quantile(F[reg], 1 - FACE_MAX_SHADOW)))       # cap shadow share
+        m = (F > thr) & reg
+        if r == FACE and m.sum() < FACE_MIN_SHADOW * reg.sum(): continue
+        m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))   # remove thin strips
+        nn, cc, st, _ = cv2.connectedComponentsWithStats(m)
+        for i in range(1, nn):
+            if st[i, cv2.CC_STAT_AREA] >= min_area: out |= (cc == i)
+    return out
+
+def styled_polygons2(h, lab, az, el, intensity, max_verts=16):
+    sh = shadow_mask(h, lab, az, el, intensity)
+    return ls.polygons(sh, lab, max_verts=max_verts, min_frac=0.0015, min_hole_frac=0.002)

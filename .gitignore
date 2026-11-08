@@ -9,3 +9,5 @@ logs/
 trial/
 *.png
 *.jpg
+
+!faces/*.png
