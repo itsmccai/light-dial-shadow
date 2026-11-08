@@ -29,6 +29,7 @@
   <button id="undo">Undo</button>
   <button id="clear">Clear</button>
   <label><input id="panel" type="checkbox" checked> on-screen panel (baseline)</label>
+  <label>reference face <select id="faceSel"><option value="">generated</option></select></label>
   <span id="status">connecting...</span>
 </div>
 <div id="wrap">
@@ -49,6 +50,8 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const guide = document.getElementById('guide');
 const statusEl = document.getElementById('status');
+const faceSel = document.getElementById('faceSel');
+faceSel.onchange = () => ws.send(JSON.stringify({ type: 'face', name: faceSel.value || null }));
 const promptEl = document.getElementById('prompt');
 const panelEl = document.getElementById('panel');
 let strokes = [];        // each stroke: array of [x, y, pressure, t]
@@ -63,6 +66,13 @@ ws.onmessage = (e) => {
   if (m.type === 'guidance') {
     guide.src = 'data:image/png;base64,' + m.image;
     statusEl.textContent = 'guidance updated (' + m.latency_ms + ' ms)';
+  } else if (m.type === 'faces') {
+    for (const n of m.names) { const o = document.createElement('option'); o.value = n; o.textContent = n; faceSel.appendChild(o); }
+    if (m.active) faceSel.value = m.active;
+  } else if (m.type === 'face_loaded') {
+    faceSel.value = m.name || '';
+    if (m.name) { guide.src = 'data:image/jpeg;base64,' + m.image; statusEl.textContent = 'reference face: ' + m.name; }
+    else { lightPhoto = null; drawLight(); }
   } else if (m.type === 'base') {
     lightBase = m.regions; drawLight();
   } else if (m.type === 'shadow_image') {

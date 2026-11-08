@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse
 from PIL import Image, ImageOps
 
 from light_service import LightService   # light dial -> shadow polygons (needs light_shadow.py next to it)
+from fixed_face import FixedFaces   # fixed reference faces: faces/<name>.png + .json (annotate.html)
 from shadow_pipeline import ShadowPipeline   # matting + regions + proxy fit -> shaded picture (needs bgremove.py, decompose.py, rembg)
 
 # Swap BASE_MODEL for an anime SD1.5 checkpoint (local folder or Hugging Face id).
@@ -61,6 +62,8 @@ IMG_DIR.mkdir(exist_ok=True)
 app = FastAPI()
 light = LightService(log_path=str(LOG_DIR / f"light_{int(time.time())}.jsonl"))
 pipeline = ShadowPipeline()
+fixed = FixedFaces(Path(__file__).parent / "faces")
+fixed_state = {"name": None}          # None = generated face (diffusion); a name = fixed reference face
 last_light = {"az": 315.0, "el": 45.0, "intensity": 0.7}
 prep = {"running": False, "pending": None}
 clients = set()
@@ -150,6 +153,8 @@ def index():
 async def handle_canvas(msg: dict):
     """Run diffusion in its own task so the receive loop (and the light dial) is never blocked."""
     log({"type": "canvas_received", "prompt": msg.get("prompt", "")})
+    if fixed_state["name"]:
+        return  # a fixed reference face is selected: no generation, the shadows come from that face
     if busy.locked():
         return  # drop while generating; the next stroke end resends
     async with busy:
@@ -166,6 +171,26 @@ async def send_shadow_image(reply=None):
     jpg = await asyncio.to_thread(pipeline.render_jpeg, reply)
     if jpg:
         await broadcast({"type": "shadow_image", "image": base64.b64encode(jpg).decode()})
+
+
+async def select_face(name):
+    """Choose a fixed reference face (or None to go back to generated faces) and show it with the current light."""
+    try:
+        if not name:
+            fixed_state["name"] = None
+            await broadcast({"type": "face_loaded", "name": None})
+            return
+        info = await asyncio.to_thread(fixed.info, name)
+        fixed_state["name"] = name
+        log({"type": "face_selected", "name": name})
+        await broadcast(info)
+        reply = await asyncio.to_thread(fixed.shadow, name, last_light["az"], last_light["el"], last_light["intensity"])
+        await broadcast(reply)
+        jpg = await asyncio.to_thread(fixed.render_jpeg, name, reply)
+        await broadcast({"type": "shadow_image", "image": base64.b64encode(jpg).decode()})
+    except Exception as e:
+        log({"type": "face_error", "name": name, "error": repr(e)})
+        print("[face] could not load", name, repr(e))
 
 
 async def prepare_shadow(img):
@@ -193,10 +218,18 @@ async def light_worker(state: dict):
     try:
         while state["latest"] is not None:
             msg, state["latest"] = state["latest"], None
-            reply = await asyncio.to_thread(light.handle, msg)
-            await broadcast(reply)          # iPad and Unity both receive the shadow polygons
             last_light.update(az=float(msg.get("az", 0)), el=float(msg.get("el", 40)), intensity=float(msg.get("intensity", 0.7)))
-            await send_shadow_image(reply)  # the same shadows drawn on the real guidance picture (after the first prepare)
+            name = fixed_state["name"]
+            if name:                        # fixed reference face: shadows from its own height map
+                reply = await asyncio.to_thread(fixed.shadow, name, last_light["az"], last_light["el"], last_light["intensity"])
+                log({"type": "light_fixed", "face": name, "az": last_light["az"], "el": last_light["el"], "intensity": last_light["intensity"]})
+                await broadcast(reply)
+                jpg = await asyncio.to_thread(fixed.render_jpeg, name, reply)
+                await broadcast({"type": "shadow_image", "image": base64.b64encode(jpg).decode()})
+            else:
+                reply = await asyncio.to_thread(light.handle, msg)
+                await broadcast(reply)          # iPad and Unity both receive the shadow polygons
+                await send_shadow_image(reply)  # the same shadows drawn on the real guidance picture (after the first prepare)
     finally:
         state["running"] = False
 
@@ -206,6 +239,7 @@ async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     clients.add(ws)
     await ws.send_text(json.dumps({"type": "base", "regions": light.base_regions()}))
+    await ws.send_text(json.dumps({"type": "faces", "names": fixed.names(), "active": fixed_state["name"]}))
     light_state = {"latest": None, "running": False}
     try:
         while True:
@@ -213,6 +247,8 @@ async def ws_endpoint(ws: WebSocket):
             kind = msg.get("type")
             if kind == "canvas":
                 asyncio.create_task(handle_canvas(msg))
+            elif kind == "face":
+                asyncio.create_task(select_face(msg.get("name")))
             elif kind == "light":
                 light_state["latest"] = msg
                 if not light_state["running"]:

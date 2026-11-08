@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mark a reference face</title>
+<style>
+  :root{--bg:#f1efe9;--ink:#222;--mut:#777;--card:#fff;--line:#ccc;--accent:#0b7285}
+  @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--ink:#eee;--mut:#999;--card:#2a2a2d;--line:#444;--accent:#3bc9db}}
+  body{margin:0;padding:12px 16px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+  h1{font-size:18px;margin:0 0 8px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+  button,label.btn{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+  button.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+  #wrap{display:inline-block;position:relative;border:1px solid var(--line);background:#fff;touch-action:none}
+  canvas{display:block;width:min(92vw,640px);height:auto;aspect-ratio:1/1}
+  #msg{color:var(--mut);margin:8px 0;max-width:640px}
+  input[type=text]{font:inherit;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:9em}
+</style></head><body>
+<h1>Mark a reference face</h1>
+<div class="bar">
+  <label class="btn">Open picture<input id="file" type="file" accept="image/*" hidden></label>
+  <button id="bFace" class="on">1 Face outline</button>
+  <button id="bNeck">2 Neck</button>
+  <button id="bNose">3 Nose tip</button>
+  <button id="bUndo">Undo point</button>
+  <button id="bClear">Clear this</button>
+  <input id="name" type="text" placeholder="name e.g. ref1">
+  <button id="bSave">Download JSON</button>
+</div>
+<div id="wrap"><canvas id="c" width="512" height="512"></canvas></div>
+<div id="msg">Open the 512 x 512 reference picture. Tap points around the face skin (forehead under the bangs to the chin), then the neck, then the nose tip. Tap the first point again or switch tool to finish a shape.</div>
+<script>
+const cv=document.getElementById('c'), cx=cv.getContext('2d');
+let img=null, tool='face', S={face:[],neck:[],nose:null};
+const COL={face:'#ff6b6b',neck:'#51cf66',nose:'#fcc419'};
+function draw(){
+  cx.clearRect(0,0,512,512); cx.fillStyle='#fff'; cx.fillRect(0,0,512,512);
+  if(img) cx.drawImage(img,0,0,512,512);
+  for(const k of ['face','neck']){
+    const p=S[k]; if(!p.length) continue;
+    cx.beginPath(); p.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));
+    if(p.length>2){cx.closePath(); cx.fillStyle=COL[k]+'44'; cx.fill();}
+    cx.strokeStyle=COL[k]; cx.lineWidth=2; cx.stroke();
+    p.forEach(q=>{cx.beginPath();cx.arc(q[0],q[1],4,0,7);cx.fillStyle=COL[k];cx.fill();});
+  }
+  if(S.nose){cx.beginPath();cx.arc(S.nose[0],S.nose[1],6,0,7);cx.fillStyle=COL.nose;cx.fill();cx.strokeStyle='#000';cx.lineWidth=1;cx.stroke();}
+}
+function pos(e){const r=cv.getBoundingClientRect();return [Math.round((e.clientX-r.left)*512/r.width),Math.round((e.clientY-r.top)*512/r.height)];}
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault(); const p=pos(e);
+  if(tool==='nose') S.nose=p; else S[tool].push(p);
+  draw(); status();
+});
+function setTool(t){tool=t;for(const [id,k] of [['bFace','face'],['bNeck','neck'],['bNose','nose']])document.getElementById(id).classList.toggle('on',k===t);}
+bFace.onclick=()=>setTool('face'); bNeck.onclick=()=>setTool('neck'); bNose.onclick=()=>setTool('nose');
+bUndo.onclick=()=>{ if(tool==='nose') S.nose=null; else S[tool].pop(); draw(); status(); };
+bClear.onclick=()=>{ if(tool==='nose') S.nose=null; else S[tool]=[]; draw(); status(); };
+function status(){document.getElementById('msg').textContent=`face points ${S.face.length} (need 6+), neck points ${S.neck.length} (need 3+), nose ${S.nose?'set':'not set'}`;}
+file.onchange=e=>{const f=e.target.files[0]; if(!f) return; const u=URL.createObjectURL(f); const im=new Image();
+  im.onload=()=>{img=im; if(!name.value) name.value=f.name.replace(/\.[^.]+$/,''); draw(); status();}; im.src=u;};
+bSave.onclick=()=>{
+  if(S.face.length<6||S.neck.length<3||!S.nose){ msg.textContent='Not finished: '+document.getElementById('msg').textContent; return; }
+  const n=(name.value||'face').trim();
+  const blob=new Blob([JSON.stringify({name:n,size:512,face_poly:S.face,neck_poly:S.neck,nose:S.nose},null,1)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=n+'.json'; a.click();
+};
+draw(); status();
+</script></body></html>
