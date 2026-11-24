@@ -21,6 +21,7 @@ from PIL import Image, ImageOps
 from light_service import LightService   # light dial -> shadow polygons (needs light_shadow.py next to it)
 from fixed_face import FixedFaces   # fixed reference faces: faces/<name>.png + .json (annotate.html)
 from shadow_pipeline import ShadowPipeline   # matting + regions + proxy fit -> shaded picture (needs bgremove.py, decompose.py, rembg)
+from workspace import Workspace   # painting workspace (paint.html): colour layer, line art, region masks, saving the learner's work
 
 # Swap BASE_MODEL for an anime SD1.5 checkpoint (local folder or Hugging Face id).
 #   BASE_MODEL: a Hugging Face id (diffusers format) OR a local .safetensors/.ckpt file path.
@@ -63,6 +64,7 @@ app = FastAPI()
 light = LightService(log_path=str(LOG_DIR / f"light_{int(time.time())}.jsonl"))
 pipeline = ShadowPipeline()
 fixed = FixedFaces(Path(__file__).parent / "faces")
+work = Workspace(fixed, Path(__file__).parent / "saves")      # saves/<time>_<face>/ holds what learners save from paint.html
 fixed_state = {"name": None}          # None = generated face (diffusion); a name = fixed reference face
 last_light = {"az": 315.0, "el": 45.0, "intensity": 0.7}
 prep = {"running": False, "pending": None}
@@ -111,6 +113,13 @@ def log(event: dict):
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
+# AI parts: uploading your own face (SAM 3 part segmentation) and the AI coach (a language model words the engine's facts)
+from upload_router import make_router as make_upload_router
+from coach import make_router as make_coach_router
+app.include_router(make_upload_router(HERE / "faces", fixed))
+app.include_router(make_coach_router(log))
+
+
 def generate(data_url: str, prompt: str):
     """Canvas PNG (black lines on white) -> guidance PNG. Returns (b64, ms)."""
     raw = base64.b64decode(data_url.split(",", 1)[-1])
@@ -136,6 +145,28 @@ def generate(data_url: str, prompt: str):
     return base64.b64encode(buf.getvalue()).decode(), ms, out
 
 
+def generate_face(data_url: str, prompt: str, negative: str, seed: int) -> bytes:
+    """'Create character' (paint.html): the learner's sketch -> a flat-colour character picture, PNG bytes.
+    Same model as generate(), but a practice prompt (front view, neck visible, no baked-in shadow) and a seed chosen by the page."""
+    if pipe is None:
+        raise RuntimeError("the drawing model is not loaded on the server")
+    raw = base64.b64decode(data_url.split(",", 1)[-1])
+    im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    bg = Image.new("RGBA", im.size, (255, 255, 255, 255)); bg.alpha_composite(im)
+    img = bg.convert("L").resize((SIZE, SIZE))
+    cond = ImageOps.invert(img).convert("RGB")                     # scribble ControlNet: white lines on black
+    out = pipe(prompt=prompt, negative_prompt=negative, image=cond, num_inference_steps=STEPS, guidance_scale=1.5,
+               controlnet_conditioning_scale=CN_SCALE, generator=torch.Generator("cuda").manual_seed(int(seed))).images[0]
+    stamp = int(time.time() * 1000)
+    img.save(IMG_DIR / f"{stamp}_char_sketch.png"); out.save(IMG_DIR / f"{stamp}_char.png")
+    buf = io.BytesIO(); out.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+from gen_router import make_router as make_gen_router
+app.include_router(make_gen_router(generate_face, log))
+
+
 async def broadcast(message: dict):
     text = json.dumps(message)
     for c in list(clients):
@@ -148,6 +179,31 @@ async def broadcast(message: dict):
 @app.get("/")
 def index():
     return HTMLResponse((HERE / "canvas.html").read_text(encoding="utf-8"))
+
+
+@app.get("/paint")
+def paint_page():
+    return HTMLResponse((HERE / "paint.html").read_text(encoding="utf-8"))
+
+
+async def send_layers(ws, name):
+    """Colour layer + line art + region masks of a fixed face, to the page that asked (not to everyone)."""
+    try:
+        msg = await asyncio.to_thread(work.layers_message, name)
+        await ws.send_text(json.dumps(msg))
+    except Exception as e:
+        log({"type": "layers_error", "name": name, "error": repr(e)})
+        print("[layers] could not build", name, repr(e))
+
+
+async def save_work(ws, msg):
+    try:
+        info = await asyncio.to_thread(work.save, msg)
+        log({"type": "work_saved", **info})
+        await ws.send_text(json.dumps({"type": "saved", **info}))
+    except Exception as e:
+        log({"type": "save_error", "error": repr(e)})
+        print("[save] failed", repr(e))
 
 
 async def handle_canvas(msg: dict):
@@ -173,7 +229,15 @@ async def send_shadow_image(reply=None):
         await broadcast({"type": "shadow_image", "image": base64.b64encode(jpg).decode()})
 
 
+face_lock = asyncio.Lock()      # one face switch at a time, in arrival order: the last request wins (two quick requests used to race)
+
+
 async def select_face(name):
+    async with face_lock:
+        await _select_face(name)
+
+
+async def _select_face(name):
     """Choose a fixed reference face (or None to go back to generated faces) and show it with the current light."""
     try:
         if not name:
@@ -184,7 +248,12 @@ async def select_face(name):
         fixed_state["name"] = name
         log({"type": "face_selected", "name": name})
         await broadcast(info)
-        reply = await asyncio.to_thread(fixed.shadow, name, last_light["az"], last_light["el"], last_light["intensity"])
+        cur = (last_light["az"], last_light["el"], last_light["intensity"])
+        reply = await asyncio.to_thread(fixed.shadow, name, *cur)
+        for _ in range(2):          # the dial / a round may have moved the light meanwhile: never send a stale light after a newer one
+            now = (last_light["az"], last_light["el"], last_light["intensity"])
+            if now == cur: break
+            cur = now; reply = await asyncio.to_thread(fixed.shadow, name, *cur)
         await broadcast(reply)
         jpg = await asyncio.to_thread(fixed.render_jpeg, name, reply)
         await broadcast({"type": "shadow_image", "image": base64.b64encode(jpg).decode()})
@@ -249,6 +318,10 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(handle_canvas(msg))
             elif kind == "face":
                 asyncio.create_task(select_face(msg.get("name")))
+            elif kind == "layers":
+                asyncio.create_task(send_layers(ws, msg.get("name")))
+            elif kind == "save":
+                asyncio.create_task(save_work(ws, msg))
             elif kind == "light":
                 light_state["latest"] = msg
                 if not light_state["running"]:

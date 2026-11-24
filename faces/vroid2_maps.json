@@ -1,0 +1,7 @@
+{
+  "height_px": 270,
+  "px_per_unit": 1163.636,
+  "ortho_size": 0.22,
+  "size": 512,
+  "convention": "normal: x right, y up, z to viewer; height: nearest surface highest"
+}

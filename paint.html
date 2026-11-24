@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Shadow workspace</title>
+<style>
+  :root { --bg:#f1efe9; --panel:#fff; --ink:#222; --mut:#6f6b62; --line:#cfc9bc; --accent:#0b7285; --accent-ink:#fff; --ok:#2f9e44; --bad:#e03131; --extra:#3b6fe0; --vh:100vh; }
+  @supports (height:100dvh) { :root { --vh:100dvh; } }
+  @media (prefers-color-scheme:dark) { :root { --bg:#1c1c1e; --panel:#2a2a2d; --ink:#eee; --mut:#a09b90; --line:#46454a; --accent:#3bc9db; --accent-ink:#06222a; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px -apple-system, system-ui, sans-serif; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  button, select { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:8px 12px; min-height:40px; touch-action:manipulation; }
+  button.on { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; }
+  button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  button:disabled { opacity:.4; }
+  label { display:inline-flex; align-items:center; gap:6px; }
+  input[type=range] { accent-color:var(--accent); }
+  #top { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:8px 12px; }
+  .seg { display:inline-flex; gap:4px; }
+  .grow { flex:1; }
+  .chip { font-size:13px; color:var(--mut); }
+  #main { display:flex; gap:14px; padding:0 12px 12px; align-items:flex-start; --cs:min(calc(var(--vh) - 90px), calc(100vw - 440px), 800px); --ref:clamp(170px, calc(var(--vh) - 500px), 360px); }
+  #work { flex:none; position:relative; }
+  #sizeBox { position:absolute; left:8px; top:8px; z-index:6; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:13px; box-shadow:0 1px 6px rgba(0,0,0,.22); }
+  #sizeBox input { width:130px; }
+  #stack { position:relative; width:var(--cs); height:var(--cs); background:#fff; border:1px solid var(--line); border-radius:6px; isolation:isolate; touch-action:none; overflow:hidden; }
+  #stack canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+  #cShadow { mix-blend-mode:multiply; }
+  #cInput { cursor:crosshair; }
+  #cDim { pointer-events:none; }
+  .prow { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .prow button { flex:1; text-align:left; display:flex; justify-content:space-between; gap:8px; }
+  .prow button .tag { font-size:12px; color:var(--mut); }
+  .prow .eye { font-size:13px; color:var(--mut); }
+  #feedback { position:absolute; left:8px; right:8px; bottom:8px; z-index:5; background:rgba(255,255,255,.94); color:#222; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:14px; line-height:1.45; pointer-events:none; }
+  #feedback .row { display:flex; gap:8px; align-items:baseline; }
+  #feedback .sw { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  #side { width:400px; flex:none; display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .card .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .card .row + .row { margin-top:8px; }
+  .small { font-size:13px; }
+  .mut { color:var(--mut); }
+  #ref { width:var(--ref); height:var(--ref); display:block; background:#fff; border:1px solid var(--line); border-radius:6px; margin:8px auto; }
+  #lightCard .grid { display:flex; gap:12px; align-items:center; }
+  #dial { width:128px; height:128px; flex:none; touch-action:none; }
+  #lightCard .r { flex:1; min-width:0; }
+  #lightCard input[type=range] { width:100%; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chips button { padding:5px 9px; min-height:32px; font-size:13px; }
+  #modeSeg button { min-height:36px; padding:6px 12px; }
+  body.rounds #check, body.rounds #save, body.rounds #faceLbl, body.rounds #guideCard { display:none; }
+  #roundCard { grid-column:1 / -1; border-color:var(--accent); }
+  #roundCard .big { font-size:17px; font-weight:600; }
+  #roundCard .score { font-size:30px; font-weight:700; line-height:1.1; }
+  #roundCard table { border-collapse:collapse; width:100%; font-size:14px; }
+  #roundCard td { padding:3px 6px; border-top:1px solid var(--line); }
+  #roundCard td:first-child { white-space:nowrap; }
+  #lightCard.locked #dial, #lightCard.locked #int, #lightCard.locked .chips { pointer-events:none; }
+  #lightCard.locked #int, #lightCard.locked .chips { opacity:.45; }
+  /* rounds: the light is shown on the canvas itself, so nothing has to be looked up elsewhere */
+  #lightBadge { position:absolute; left:10px; bottom:10px; z-index:7; display:flex; gap:8px; align-items:center; background:rgba(255,255,255,.92); color:#222; border:1px solid var(--line); border-radius:14px; padding:6px 12px 6px 6px; box-shadow:0 1px 6px rgba(0,0,0,.18); pointer-events:none; }
+  #lightBadge canvas { position:static; width:92px; height:92px; flex:none; }
+  #lightBadge .k { font-size:12px; color:#6f6b62; letter-spacing:.04em; text-transform:uppercase; }
+  #lightBadge .v { font-size:19px; font-weight:700; line-height:1.15; }
+  #lightBadge .a { font-size:13px; color:#555; }
+  body.rounds #rLight { display:none; }
+  body.rounds #arrowLbl { display:none; }
+  #condSeg button { padding:4px 10px; min-height:32px; }
+  body.rounds #lightCard, body.rounds #layerRow, body.rounds #feedback { display:none !important; }
+  body.rounds #refCard { grid-column:1 / -1; }
+  body.rounds #ref { width:min(100%, 300px); height:auto; aspect-ratio:1; }
+  #rDots { display:inline-flex; gap:5px; margin-left:10px; vertical-align:middle; }
+  #rDots i { width:11px; height:11px; border-radius:50%; border:2px solid var(--line); display:inline-block; }
+  #rDots i.done { background:var(--accent); border-color:var(--accent); }
+  #rDots i.cur { border-color:var(--accent); box-shadow:0 0 0 2px rgba(11,114,133,.25); }
+  #rScore .pr { font-size:14px; margin-top:4px; }
+  #rScore .pr b { margin-right:6px; }
+  #rBtns { margin-top:10px; position:sticky; bottom:0; background:var(--panel); padding:8px 0 2px; z-index:3; }
+  #cArrow { pointer-events:none; }
+  #rWhy { margin-top:8px; padding:8px 10px; background:rgba(11,114,133,.08); border-radius:10px; font-size:14px; line-height:1.4; }
+  #rWhy .rule { font-weight:600; margin-bottom:4px; }
+  #rWhy .pr { margin-top:5px; }
+  #rWhy .pr b { margin-right:4px; }
+  #rHair { margin-top:8px; padding:8px 10px; background:rgba(11,114,133,.08); border-radius:10px; font-size:14px; line-height:1.4; }
+  #rHair summary { font-weight:600; cursor:pointer; }
+  #rHair ol { margin:6px 0 4px 18px; padding:0; }
+  #rHair li { margin:3px 0; }
+  #rCoach { margin-top:8px; padding:8px 10px; background:rgba(95,61,196,.09); border-radius:10px; font-size:14px; line-height:1.45; }
+  #rCoach .ch { display:flex; gap:8px; align-items:center; margin-bottom:4px; }
+  #rCoach select { min-height:28px; padding:2px 6px; font-size:12px; }
+  #coachText { -webkit-user-select:text; user-select:text; }
+  #upModal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:50; }
+  #upModal .box { background:var(--panel); border-radius:14px; padding:16px; width:min(760px, 94vw); max-height:92vh; overflow:auto; }
+  #genModal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:50; }
+  #genModal .box { background:var(--panel); border-radius:14px; padding:16px; width:min(920px, 96vw); max-height:94vh; overflow:auto; }
+  #genCols { display:flex; gap:12px; margin:10px 0; flex-wrap:wrap; }
+  #genCols figure { margin:0; flex:1; min-width:280px; }
+  #genSketch { width:100%; aspect-ratio:1; background:#fff; border:1px solid var(--line); border-radius:8px; touch-action:none; cursor:crosshair; display:block; }
+  #genOutBox { width:100%; aspect-ratio:1; border:1px solid var(--line); border-radius:8px; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; color:#888; font-size:14px; }
+  #genOut { width:100%; height:100%; object-fit:contain; }
+  #genCols figcaption { font-size:13px; margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #genPrompt { flex:1; min-width:200px; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; }
+  #upProg { height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin:10px 0; }
+  #upProg i { display:block; height:100%; width:30%; background:var(--accent); animation:upmove 1.2s infinite ease-in-out; }
+  @keyframes upmove { 0% { margin-left:-30%; } 100% { margin-left:100%; } }
+  #upImgs { display:flex; gap:12px; flex-wrap:wrap; margin:8px 0; }
+  #upImgs figure { margin:0; flex:1; min-width:240px; } #upImgs img { width:100%; border:1px solid var(--line); border-radius:8px; background:#fff; } #upImgs figcaption { font-size:13px; color:var(--mut); margin-top:4px; }
+  #rScore .msg { font-size:16px; font-weight:600; margin-top:4px; }
+  #rStars { transition:opacity .3s, transform .3s; display:inline-block; }
+  #rChart { width:100%; height:auto; display:block; margin:6px 0 2px; }
+  #rChart text { font-size:10px; fill:var(--mut); }
+  #viewSeg button { flex:1; padding:8px 4px; white-space:nowrap; }
+  #toast { position:fixed; left:50%; top:66px; transform:translateX(-50%); background:#222; color:#fff; padding:9px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .25s; pointer-events:none; }
+  #toast.show { opacity:.94; }
+  /* wide screens (iPad landscape): everything fits in one screen, no page scroll */
+  @media (min-width:901px) {
+    html, body { height:var(--vh); overflow:hidden; }
+    body { display:flex; flex-direction:column; }
+    #top { flex:none; }
+    #main { flex:1; min-height:0; align-items:stretch; }
+    #work { align-self:flex-start; }
+    #side { flex:1; min-width:0; width:auto; display:grid; grid-template-columns:1fr 1fr; align-content:start; align-items:start; gap:8px; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+    #partCard, #guideCard { grid-column:1 / -1; }
+    #partList { display:grid; grid-template-columns:1fr 1fr; column-gap:10px; }
+    .prow { margin-top:4px; }
+    .prow button { min-height:34px; padding:5px 10px; }
+    #ref { width:100%; height:auto; aspect-ratio:1; margin:6px 0; }
+    #lightCard .grid { flex-direction:column; align-items:stretch; gap:8px; }
+    #dial { width:120px; height:120px; align-self:center; }
+    #lightCard .chips { margin-top:6px; }
+    #lightCard .chips button { padding:4px 8px; min-height:30px; }
+  }
+  @media (max-width:900px) { #main { flex-direction:column; --cs:min(calc(100vw - 24px), 800px); --ref:min(60vw, 360px); } #side { width:100%; } }
+</style>
+</head>
+<body>
+<div id="top">
+  <div class="seg" id="modeSeg"><button data-mode="free" class="on" title="Paint freely, with the guidance of your choice">Free</button><button data-mode="rounds" title="The system gives a light; you paint the shadow; then see the answer">Rounds</button><button data-mode="test" title="Three unseen lights, no answer, no arrow">Test</button></div>
+  <label id="faceLbl">Face <select id="faceSel"><option>…</option></select></label>
+  <button id="upload" title="Learn on your own anime face: SAM 3 finds the face, neck and hair, and the engine computes the shadows">Upload face</button><input type="file" id="upFile" accept="image/*" hidden>
+  <button id="genBtn" title="Draw a sketch: the AI turns it into a character. Keep drawing until you like it, then practise shadows on it">Create character</button>
+  <div class="seg" id="tools">
+    <button data-tool="lasso+" class="on" title="Draw a loop: the inside is filled with shadow">Lasso +</button>
+    <button data-tool="lasso-" title="Draw a loop: the inside is erased">Lasso −</button>
+    <button data-tool="brush" title="Paint shadow with a round brush">Brush</button>
+    <button data-tool="eraser" title="Erase shadow with a round brush">Eraser</button>
+  </div>
+  <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="clear" disabled>Clear</button>
+  <span class="grow"></span>
+  <label class="small" id="arrowLbl" title="Draw the direction of the light as an arrow on the picture"><input type="checkbox" id="arrowOn" checked> light arrow</label>
+  <label class="small" title="Allow finger drawing (off: only Apple Pencil or mouse draw, so a resting palm does nothing)"><input type="checkbox" id="finger"> finger</label>
+  <button id="check">Check my shadow</button>
+  <button id="save" class="primary">Save</button>
+  <span id="status" class="chip">connecting…</span>
+</div>
+
+<div id="main">
+  <section id="work">
+    <label id="sizeBox" hidden>Size <input id="size" type="range" min="4" max="80" value="18"></label>
+    <div id="stack">
+      <div id="lightBadge" hidden><canvas id="bdial" width="220" height="220"></canvas><div><div class="k">Light from</div><div class="v" id="bDir"></div><div class="a" id="bAng"></div></div></div>
+      <canvas id="cBase" width="1024" height="1024"></canvas>
+      <canvas id="cShadow" width="1024" height="1024"></canvas>
+      <canvas id="cDim" width="1024" height="1024" hidden></canvas>
+      <canvas id="cCheck" width="1024" height="1024" hidden></canvas>
+      <canvas id="cHint" width="1024" height="1024" hidden></canvas>
+      <canvas id="cLine" width="1024" height="1024"></canvas>
+      <canvas id="cArrow" width="1024" height="1024"></canvas>
+      <canvas id="cInput" width="1024" height="1024"></canvas>
+      <div id="feedback" hidden></div>
+    </div>
+  </section>
+
+  <aside id="side">
+    <div class="card" id="roundCard" hidden>
+      <div class="row"><span class="big" id="rTitle">Round 1 / 5</span><span id="rDots"></span><span class="grow"></span><span class="mut small" id="rLight"></span></div>
+      <div class="row small"><label>Participant <input id="pid" size="8" placeholder="e.g. P01" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px"></label></div>
+      <div class="row small" id="condRow"><span class="mut">Group</span><div class="seg" id="condSeg"><button data-c="A" title="After each round: score and red / green / blue only">A · basic</button><button data-c="B" class="on" title="Plus the light arrow, the explanation, the by-part view and a second try">B · teaching</button></div></div>
+      <div class="small" id="rTask" style="margin-top:6px"></div>
+      <div id="rScore" hidden></div>
+      <div id="rWhy" hidden></div>
+      <details id="rHair" hidden><summary>How to paint hair shadow</summary><ol>
+        <li>Find the side turned away from the light: it is dark. Paint a wide band along that outer edge (about a third of the hair).</li>
+        <li>Every hair mass has its own dark side: each bun, each ponytail, the bangs. Do not paint one block for the whole head.</li>
+        <li>Where one lock lies over another, the lower one is dark. Paint it as a block that follows the lock, not as thin lines.</li>
+        <li>The shadow the bangs throw on the forehead belongs to the face (it counts for the score), not to the hair.</li>
+      </ol><div class="mut small">Hair is for practice: the engine estimates it roughly and it is not in the score.</div></details>
+      <div id="rCoach" hidden><div class="ch"><b>AI coach</b><span class="mut small" id="coachState"></span><span class="grow"></span><select id="coachLang" title="Language of the AI coach"><option value="en">English</option><option value="zh">中文</option><option value="ja">日本語</option></select></div><div id="coachText"></div></div>
+      <div class="seg" id="viewSeg" hidden style="margin-top:10px"><button data-v="mine" title="Only what you painted">Mine</button><button data-v="answer" title="Only the reference shadow">Answer</button><button data-v="overlay" class="on" title="Both, coloured: green matched, red missed, blue extra">Overlay</button><button data-v="bypart" title="The answer, one colour per part, with labels">By part</button></div>
+      <div class="chips" id="partChips" hidden></div>
+      <div class="row" id="rBtns">
+        <button id="rReveal" class="primary">Reveal the answer</button>
+        <button id="rRetry" hidden title="Paint the same light once more, with the answer hidden">Try this light again</button>
+        <button id="rNext" class="primary" hidden>Next round →</button>
+        <button id="rPick" hidden title="The coach looks at what you keep getting wrong and picks the next light for you">Coach's pick: one more light →</button>
+      </div>
+    </div>
+    <div class="card" id="partCard">
+      <div class="row"><b>Part</b>
+        <label class="small" title="On: paint one part at a time. The brush stays inside the part and the guidance shows only that part. Off: paint anywhere, all parts at once."><input type="checkbox" id="focus" checked> one at a time</label>
+      </div>
+      <div id="partList"></div>
+    </div>
+
+    <div class="card" id="guideCard">
+      <div class="row"><b>Guidance</b>
+        <div class="seg" id="guideSeg">
+          <button data-guide="side" class="on" title="Reference picture beside the canvas">Beside</button>
+          <button data-guide="overlay" title="Reference shadow outline drawn over your canvas">Over canvas</button>
+          <button data-guide="off" title="No reference: the light is the only hint">Off</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="refCard">
+      <div class="row"><b id="refTitle">Reference</b><span class="mut small">light from <span id="lightName">…</span></span></div>
+      <canvas id="ref" width="512" height="512"></canvas>
+      <div class="row small" id="layerRow"><span class="mut">Layers</span>
+        <label><input type="checkbox" data-layer="flat" checked> colour</label>
+        <label><input type="checkbox" data-layer="shadow" checked> shadow</label>
+        <label><input type="checkbox" data-layer="line" checked> line art</label>
+      </div>
+    </div>
+
+    <div class="card" id="lightCard">
+      <div class="row"><b>Light</b><span class="mut small" id="lightText"></span></div>
+      <div class="grid">
+        <canvas id="dial" width="440" height="440"></canvas>
+        <div class="r">
+          <div class="small">Brightness <b id="vInt">0.70</b></div>
+          <input id="int" type="range" min="0" max="1" step="0.01" value="0.7">
+          <div class="small mut" style="margin-top:6px">Drag the sun. Centre = light from the front, rim = light from the side.</div>
+        </div>
+      </div>
+      <div class="chips" id="presets"></div>
+    </div>
+  </aside>
+</div>
+<div id="genModal" hidden><div class="box">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>Create a character</b><span class="mut small">Sketch the head, hair and eyes. The AI colours it. Keep adding strokes until you like the character.</span><span class="grow"></span><button id="genClose" title="Close (your sketch stays)">✕</button></div>
+  <div id="genCols">
+    <figure><canvas id="genSketch" width="512" height="512"></canvas>
+      <figcaption><span class="seg"><button id="genPen" class="on">Pen</button><button id="genEraser">Eraser</button></span><button id="genUndo">Undo</button><button id="genClear">Clear</button></figcaption></figure>
+    <figure><div id="genOutBox"><img id="genOut" alt="generated character" hidden><span id="genEmpty">Your character appears here</span></div>
+      <figcaption id="genState"></figcaption></figure>
+  </div>
+  <div class="row"><input id="genPrompt" maxlength="120" placeholder="optional extra words, e.g. blue hair, green eyes"><button id="genAgain" title="Same sketch, a different drawing by the AI">Another version</button><span class="grow"></span><button id="genUse" class="primary" disabled>Practise on this character →</button></div>
+  <div class="mut small" style="margin-top:6px">Tip: draw the face from the front, with the outline of the hair and a visible neck. The shadows are estimated, like for an uploaded picture.</div>
+</div></div>
+<div id="upModal" hidden><div class="box">
+  <div style="display:flex;align-items:center;gap:8px"><b>Learn on your own face</b><span class="grow"></span><button id="upClose" title="Close">✕</button></div>
+  <div class="small" id="upInfo"></div><div id="upProg"><i></i></div>
+  <div id="upImgs" hidden><figure><img id="upParts" alt="parts"><figcaption>Parts SAM 3 found</figcaption></figure><figure><img id="upShadow" alt="shadow"><figcaption>The answer the system will use (light from the upper right, 45°). It is an estimate: this face has no 3D data.</figcaption></figure></div>
+  <div class="small" id="upWarn"></div>
+  <div style="display:flex;gap:8px;margin-top:8px"><button id="upUse" class="primary" hidden>Practise on this face</button><button id="upAgain" hidden>Choose another picture</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+(() => {
+const $ = (id) => document.getElementById(id);
+const W = 1024, R = 512;
+const SHADOW = [186, 178, 204], SHADOW_CSS = `rgb(${SHADOW.join(',')})`;
+const S = {
+  name: null, flat: null, line: null, reg: null, polys: [], parts: [], active: null, hidden: {}, focus: true,
+  light: { az: 315, el: 45, it: 0.7 }, tool: 'lasso+', size: 18,
+  ops: [], redo: [], work: {}, guide: 'side',
+  vis: { flat: true, shadow: true, line: true },
+  finger: false, check: false, t0: Date.now(), counts: {},
+  mode: 'free', round: null, freeWork: null, guideFree: 'side', cond: 'B'
+};
+window.__S = S;                                           // handle for tests
+
+const cBase = $('cBase'), bx = cBase.getContext('2d');
+const cShadow = $('cShadow'), sh = cShadow.getContext('2d', { willReadFrequently: true });
+const cDim = $('cDim'), dmx = cDim.getContext('2d');
+const scr = document.createElement('canvas'); scr.width = scr.height = 1024; const scx = scr.getContext('2d');      // scratch: one stroke, cut to a part
+const cCheck = $('cCheck'), kx = cCheck.getContext('2d');
+const cHint = $('cHint'), hx = cHint.getContext('2d');
+const cLine = $('cLine'), lx = cLine.getContext('2d');
+const cArrow = $('cArrow'), arx = cArrow.getContext('2d');
+const cInput = $('cInput'), ix = cInput.getContext('2d');
+const ref = $('ref'), rx = ref.getContext('2d');
+
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2200); }
+function setStatus(t) { $('status').textContent = t; }
+
+// ------------------------------------------------------------------ connection
+let ws = null, wsTimer = null;
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { setStatus('connected'); if (S.name) requestFace(S.name); sendLight(true); };
+  ws.onclose = () => { setStatus('disconnected, retrying…'); clearTimeout(wsTimer); wsTimer = setTimeout(connect, 1500); };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+  ws.onmessage = onMessage;
+}
+function requestFace(name) { send({ type: 'face', name }); send({ type: 'layers', name }); }
+
+function onMessage(e) {
+  const m = JSON.parse(e.data);
+  if (m.type === 'faces') fillFaces(m.names, m.active);
+  else if (m.type === 'layers') onLayers(m);
+  else if (m.type === 'shadow') {
+    if (m.face !== S.name) return;                        // ignore the generic head's shadows
+    S.polys = m.polys; S.polysLight = { az: m.az, el: m.el, it: m.intensity }; if (S.check) clearCheck();
+    drawRef(); drawHint();
+  } else if (m.type === 'saved') toast('Saved: ' + m.folder);
+}
+
+function setFaceOptions(names) {
+  const sel = $('faceSel'); sel.innerHTML = '';
+  for (const n of names) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); }
+  return sel;
+}
+function fillFaces(names, active) {
+  const sel = setFaceOptions(names);
+  if (!names.length) { setStatus('no reference face in faces/'); return; }
+  const want = S.name && names.includes(S.name) ? S.name : (active && names.includes(active) ? active : (names.includes('ref1') ? 'ref1' : names[0]));
+  sel.value = want;
+  if (want !== S.name) selectFace(want); else requestFace(want);
+}
+function selectFace(name) {
+  if (S.name) S.work[S.name] = { ops: S.ops, redo: S.redo };
+  S.name = name;
+  const w = S.work[name] || { ops: [], redo: [] };
+  S.ops = w.ops; S.redo = w.redo;
+  S.flat = S.line = S.reg = null; S.polys = []; S.parts = []; S.hidden = {};
+  clearCheck(); drawBase(); drawLine(); drawRef(); drawHint(); replay(); buttons(); renderParts(); updateDim();
+  requestFace(name);
+  setStatus('face: ' + name);
+}
+$('faceSel').onchange = (e) => selectFace(e.target.value);
+
+function loadImg(b64) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + b64; }); }
+async function onLayers(m) {
+  if (m.name !== S.name) return;
+  const [flat, line, regs, pm] = await Promise.all([loadImg(m.flat), loadImg(m.line), loadImg(m.regions), m.parts_map ? loadImg(m.parts_map) : null]);
+  if (m.name !== S.name) return;
+  const c = document.createElement('canvas'); c.width = c.height = R;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(regs, 0, 0, R, R);
+  const d = x.getImageData(0, 0, R, R).data, face = new Uint8Array(R * R), hair = new Uint8Array(R * R), neck = new Uint8Array(R * R);
+  for (let i = 0; i < R * R; i++) { face[i] = d[i * 4] > 127; hair[i] = d[i * 4 + 1] > 127; neck[i] = d[i * 4 + 2] > 127; }
+  S.flat = flat; S.line = line; S.reg = { face, hair, neck };
+  const list = m.parts && pm ? m.parts : [{ id: 'face', name: 'Face', ref: true }, { id: 'neck', name: 'Neck', ref: true }, { id: 'hair', name: 'Hair', ref: true }];
+  let idx = null;
+  if (m.parts && pm) { x.clearRect(0, 0, R, R); x.drawImage(pm, 0, 0, R, R); const q = x.getImageData(0, 0, R, R).data; idx = new Uint8Array(R * R); for (let i = 0; i < R * R; i++) idx[i] = q[i * 4]; }
+  S.parts = list.map((p, k) => {
+    const mask = new Uint8Array(R * R);
+    for (let i = 0; i < R * R; i++) mask[i] = idx ? idx[i] === k + 1 : (p.id === 'face' ? face[i] : p.id === 'neck' ? neck[i] : hair[i]);
+    const id = new ImageData(R, R); for (let i = 0; i < R * R; i++) if (mask[i]) { id.data[i * 4 + 3] = 255; }
+    const c512 = offscreen(); c512.getContext('2d').putImageData(id, 0, 0);
+    const clip = document.createElement('canvas'); clip.width = clip.height = W; clip.getContext('2d').drawImage(c512, 0, 0, W, W);      // the part's shape at paint resolution
+    return { id: p.id, name: p.name, ref: !!p.ref, color: PART_COLOR[p.id] || '#5f3dc4', mask, clip };
+  });
+  const fp = S.parts.find((p) => p.id === 'face');
+  if (fp) { let sx = 0, sy = 0, n = 0; for (let i = 0; i < R * R; i++) if (fp.mask[i]) { sx += i % R; sy += (i / R) | 0; n++; } S.faceC = n ? [sx / n * 2, sy / n * 2] : null; }
+  if (!S.parts.some((p) => p.id === S.active)) S.active = (S.parts.find((p) => p.ref) || S.parts[0] || {}).id || null;
+  drawBase(); drawLine(); renderParts(); updateDim(); replay(); drawRef(); drawHint(); drawArrow();
+}
+const PART_COLOR = { face: '#e8590c', neck: '#7048e8', hair: '#0b7285', ear: '#c2255c', clothes: '#2b8a3e', other: '#868e96' };
+const partOf = (id) => S.parts.find((p) => p.id === id) || null;
+// guidance and check follow the part being painted (one at a time) or every visible part
+function refParts() {
+  if (S.mode === 'rounds') return roundParts();
+  return (S.focus ? S.parts.filter((p) => p.id === S.active) : S.parts).filter((p) => !S.hidden[p.id]);
+}
+function renderParts() {
+  const box = $('partList'); box.innerHTML = '';
+  const rd = S.mode === 'rounds';
+  for (const p of (rd ? roundParts() : S.parts)) {
+    const row = document.createElement('div'); row.className = 'prow';
+    const b = document.createElement('button'); b.dataset.part = p.id; b.classList.toggle('on', p.id === S.active);
+    b.innerHTML = `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color};margin-right:7px"></span>${p.name}</span><span class="tag">${rd ? (S.ops.some((o) => o.part === p.id && o.k !== 'clear') ? '✓ painted' : (SCORE_PARTS.includes(p.id) ? '' : 'practice')) : (p.ref ? '' : 'no ref.')}</span>`;
+    b.onclick = () => { S.active = p.id; S.hidden[p.id] = false; clearCheck(); renderParts(); updateDim(); replay(); drawRef(); drawHint(); };
+    const l = document.createElement('label'); l.className = 'eye'; l.title = 'Show this part\'s shadow';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.checked = !S.hidden[p.id]; c.dataset.vis = p.id;
+    c.onchange = () => { S.hidden[p.id] = !c.checked; clearCheck(); updateDim(); replay(); drawRef(); drawHint(); };
+    l.appendChild(c); l.appendChild(document.createTextNode(' show'));
+    row.appendChild(b); if (!rd) row.appendChild(l); box.appendChild(row);
+  }
+}
+function updateDim() {
+  const p = S.focus ? partOf(S.active) : null;
+  cDim.hidden = !p; dmx.clearRect(0, 0, W, W);
+  if (!p) return;
+  dmx.fillStyle = 'rgba(255,255,255,.55)'; dmx.fillRect(0, 0, W, W);        // everything except the part being painted fades back
+  dmx.globalCompositeOperation = 'destination-out'; dmx.drawImage(p.clip, 0, 0); dmx.globalCompositeOperation = 'source-over';
+}
+$('focus').onchange = (e) => { S.focus = e.target.checked; clearCheck(); updateDim(); drawRef(); drawHint(); };
+
+// ------------------------------------------------------------------ drawing the fixed layers and the reference
+function drawBase() { bx.fillStyle = '#fff'; bx.fillRect(0, 0, W, W); if (S.flat) bx.drawImage(S.flat, 0, 0, W, W); }
+function drawLine() { lx.clearRect(0, 0, W, W); if (S.line) lx.drawImage(S.line, 0, 0, W, W); }
+
+function polyPath(c, p, k) {
+  const sub = (pts) => { pts.forEach(([x, y], i) => i ? c.lineTo(x * k, y * k) : c.moveTo(x * k, y * k)); c.closePath(); };
+  c.beginPath(); sub(p.poly); (p.holes || []).forEach(sub);
+}
+function shown() { const ids = new Set(refParts().filter((p) => p.ref).map((p) => p.id)); return S.polys.filter((p) => ids.has(p.region)); }
+
+function drawRef() {
+  rx.globalCompositeOperation = 'source-over'; rx.fillStyle = '#fff'; rx.fillRect(0, 0, R, R);
+  if (S.flat && S.vis.flat) rx.drawImage(S.flat, 0, 0, R, R);
+  if (S.vis.shadow) {
+    rx.globalCompositeOperation = 'multiply'; rx.fillStyle = SHADOW_CSS;
+    for (const p of shown()) { polyPath(rx, p, 1); rx.fill('evenodd'); }
+    rx.globalCompositeOperation = 'source-over';
+  }
+  if (S.line && S.vis.line) rx.drawImage(S.line, 0, 0, R, R);
+}
+function drawHint() {
+  hx.clearRect(0, 0, W, W);
+  if (S.guide !== 'overlay') return;
+  hx.setLineDash([12, 9]); hx.lineWidth = 3; hx.strokeStyle = 'rgba(70,50,170,.9)'; hx.fillStyle = 'rgba(70,50,170,.10)';
+  for (const p of shown()) { polyPath(hx, p, 2); hx.fill('evenodd'); hx.stroke(); }
+  hx.setLineDash([]);
+}
+function applyGuide() {
+  $('refCard').hidden = S.guide !== 'side';
+  cHint.hidden = S.guide !== 'overlay';
+  document.querySelectorAll('#guideSeg button').forEach((b) => b.classList.toggle('on', b.dataset.guide === S.guide));
+  drawHint();
+}
+document.querySelectorAll('#guideSeg button').forEach((b) => b.onclick = () => { S.guide = b.dataset.guide; applyGuide(); });
+document.querySelectorAll('[data-layer]').forEach((c) => c.onchange = () => { S.vis[c.dataset.layer] = c.checked; drawRef(); });
+
+// ------------------------------------------------------------------ the learner's shadow layer: a list of operations, replayed for undo
+function drawShape(c, op) {
+  c.fillStyle = c.strokeStyle = SHADOW_CSS;
+  if (op.k === 'lasso') {
+    c.beginPath(); op.p.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fill();
+  } else if (op.k === 'brush') {
+    c.lineCap = c.lineJoin = 'round'; c.lineWidth = op.r * 2;
+    if (op.p.length === 1) { c.beginPath(); c.arc(op.p[0][0], op.p[0][1], op.r, 0, 7); c.fill(); }
+    else { c.beginPath(); op.p.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); }
+  }
+}
+function opBox(op) {
+  const xs = op.p.map((q) => q[0]), ys = op.p.map((q) => q[1]), pad = (op.k === 'brush' ? op.r : 0) + 3;
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad)), y0 = Math.max(0, Math.floor(Math.min(...ys) - pad));
+  const x1 = Math.min(W, Math.ceil(Math.max(...xs) + pad)), y1 = Math.min(W, Math.ceil(Math.max(...ys) + pad));
+  return [x0, y0, x1 - x0, y1 - y0];
+}
+// one operation onto a layer; with op.part the stroke is cut to that part's shape, so it can never leave the part
+function applyOp(op, ctx = sh) {
+  const part = op.part ? partOf(op.part) : null;
+  ctx.save();
+  ctx.globalCompositeOperation = op.erase ? 'destination-out' : 'source-over';
+  if (op.k === 'fill') { if (part) ctx.drawImage(part.clip, 0, 0); ctx.restore(); return; }       // erase a whole part
+  if (!part) { drawShape(ctx, op); ctx.restore(); return; }
+  const [x0, y0, w, h] = opBox(op);
+  if (w >= 1 && h >= 1) {
+    scx.save(); scx.beginPath(); scx.rect(x0, y0, w, h); scx.clip();
+    scx.clearRect(x0, y0, w, h); drawShape(scx, op);
+    scx.globalCompositeOperation = 'destination-in'; scx.drawImage(part.clip, 0, 0);
+    scx.restore();
+    ctx.drawImage(scr, x0, y0, w, h, x0, y0, w, h);
+  }
+  ctx.restore();
+}
+// replay the operation list onto a layer; keep(op) decides which operations count (hidden parts, one part, ...)
+function replayTo(ctx, keep) {
+  ctx.clearRect(0, 0, W, W);
+  for (const op of S.ops) {
+    if (!keep(op)) continue;
+    if (op.k === 'clear') { if (op.part) applyOp({ k: 'fill', erase: true, part: op.part }, ctx); else ctx.clearRect(0, 0, W, W); }
+    else applyOp(op, ctx);
+  }
+}
+function replay() { replayTo(sh, (op) => !(op.part && S.hidden[op.part])); }
+function buttons() {
+  $('undo').disabled = !S.ops.length; $('redo').disabled = !S.redo.length;
+  $('clear').disabled = !S.ops.length || S.ops[S.ops.length - 1].k === 'clear';
+  if (S.mode === 'rounds') renderParts();
+  if (locked()) { $('undo').disabled = $('redo').disabled = $('clear').disabled = true; }
+}
+function pushOp(op, tool) {
+  S.ops.push(op); S.redo = []; S.counts[tool] = (S.counts[tool] || 0) + 1; buttons();
+  send({ type: 'paint_op', face: S.name, tool, n: op.p ? op.p.length : 0, t: Date.now() });
+}
+$('undo').onclick = () => { if (!S.ops.length) return; S.redo.push(S.ops.pop()); replay(); clearCheck(); buttons(); };
+$('redo').onclick = () => { if (!S.redo.length) return; S.ops.push(S.redo.pop()); replay(); clearCheck(); buttons(); };
+$('clear').onclick = () => { pushOp({ k: 'clear', part: S.focus ? S.active : null }, 'clear'); replay(); clearCheck(); };
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); (e.shiftKey ? $('redo') : $('undo')).click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); $('redo').click(); }
+});
+
+// tools
+function setTool(t) {
+  S.tool = t;
+  document.querySelectorAll('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
+  $('sizeBox').hidden = !(t === 'brush' || t === 'eraser');
+}
+document.querySelectorAll('#tools button').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
+$('size').oninput = (e) => { S.size = +e.target.value; };
+$('finger').onchange = (e) => { S.finger = e.target.checked; };
+
+// pointer input (Apple Pencil, mouse; finger only if allowed)
+let cur = null;
+function pt(e) { const r = cInput.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * W / r.height]; }
+const isBrush = (t) => t === 'brush' || t === 'eraser';
+function previewLasso() {
+  ix.clearRect(0, 0, W, W);
+  ix.beginPath(); cur.pts.forEach(([x, y], i) => i ? ix.lineTo(x, y) : ix.moveTo(x, y));
+  ix.fillStyle = cur.tool === 'lasso-' ? 'rgba(224,49,49,.12)' : 'rgba(70,50,170,.14)'; ix.fill();
+  ix.setLineDash([10, 8]); ix.lineWidth = 3; ix.strokeStyle = cur.tool === 'lasso-' ? 'rgba(224,49,49,.9)' : 'rgba(70,50,170,.9)'; ix.stroke(); ix.setLineDash([]);
+}
+cInput.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && !S.finger) return;
+  e.preventDefault();
+  if (locked()) { toast('Press Next to continue'); return; }
+  const part = S.focus ? S.active : null;
+  if (part && S.hidden[part]) { toast('This part is hidden: tick "show" to paint on it'); return; }
+  cInput.setPointerCapture(e.pointerId);
+  if (S.check) clearCheck();
+  cur = { id: e.pointerId, tool: S.tool, pts: [pt(e)], r: S.size, part };
+  if (isBrush(cur.tool)) applyOp({ k: 'brush', erase: cur.tool === 'eraser', r: cur.r, p: [cur.pts[0]], part });
+});
+cInput.addEventListener('pointermove', (e) => {
+  if (!cur || e.pointerId !== cur.id) return;
+  e.preventDefault();
+  const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) {
+    const p = pt(ev), last = cur.pts[cur.pts.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1.5) continue;
+    cur.pts.push(p);
+    if (isBrush(cur.tool)) applyOp({ k: 'brush', erase: cur.tool === 'eraser', r: cur.r, p: [last, p], part: cur.part });
+  }
+  if (!isBrush(cur.tool)) previewLasso();
+});
+function endStroke(e) {
+  if (!cur || (e && e.pointerId !== cur.id)) return;
+  const c = cur; cur = null; ix.clearRect(0, 0, W, W);
+  if (isBrush(c.tool)) { pushOp({ k: 'brush', erase: c.tool === 'eraser', r: c.r, p: c.pts, part: c.part }, c.tool); return; }
+  if (c.pts.length < 3) return;
+  const op = { k: 'lasso', erase: c.tool === 'lasso-', p: c.pts, part: c.part }; applyOp(op); pushOp(op, c.tool);
+}
+cInput.addEventListener('pointerup', endStroke);
+cInput.addEventListener('pointercancel', endStroke);
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+// ------------------------------------------------------------------ check: the learner's shadow against the reference, per part
+function clearCheck(force) { if (locked() && !force) return; S.check = false; cCheck.hidden = true; $('feedback').hidden = true; $('check').classList.remove('on'); }
+function offscreen() { const c = document.createElement('canvas'); c.width = c.height = R; return c; }
+function runCheck(targetsArg) {
+  if (!S.parts.length) { toast('Reference not loaded yet'); return; }
+  const targets = targetsArg || refParts();
+  if (!targets.length) { toast('This part is hidden'); return; }
+  const a = offscreen(), ax = a.getContext('2d', { willReadFrequently: true });
+  ax.drawImage(cShadow, 0, 0, R, R);
+  const mine = ax.getImageData(0, 0, R, R).data;
+  const ids = new Set(targets.filter((p) => p.ref).map((p) => p.id));
+  const b = offscreen(), bxx = b.getContext('2d', { willReadFrequently: true });
+  bxx.fillStyle = '#000'; bxx.fillRect(0, 0, R, R); bxx.fillStyle = '#fff';
+  for (const p of S.polys) if (ids.has(p.region)) { polyPath(bxx, p, 1); bxx.fill('evenodd'); }      // the reference shadow of the parts being checked
+  const rf = bxx.getImageData(0, 0, R, R).data;
+  const out = new ImageData(R, R), od = out.data, og = new ImageData(R, R).data, pod = {};
+  for (const p of targets) pod[p.id] = new Uint8ClampedArray(R * R * 4);
+  const stat = {};
+  let outside = 0, mineAll = 0;
+  for (const p of targets) stat[p.id] = { ref: 0, mine: 0, both: 0, mn: 0, msx: 0, msy: 0, en: 0, esx: 0, esy: 0 };
+  for (let i = 0; i < R * R; i++) {
+    const m = mine[i * 4 + 3] > 127, f = rf[i * 4] > 127;
+    if (m) mineAll++;
+    let inPart = false;
+    for (const p of S.parts) if (p.mask[i]) { inPart = true; break; }
+    for (const p of targets) {
+      if (!p.mask[i]) continue;
+      const s = stat[p.id];
+      if (m) s.mine++;
+      if (!p.ref) break;                                                   // no reference for this part: nothing to compare with
+      if (f) s.ref++; if (f && m) s.both++;
+      const j = i * 4;
+      if (f && m) { od[j] = 47; od[j + 1] = 158; od[j + 2] = 68; od[j + 3] = 170; og[j] = 47; og[j + 1] = 158; og[j + 2] = 68; og[j + 3] = 200; }
+      else if (f) { s.mn++; s.msx += i % R; s.msy += (i / R) | 0; od[j] = 224; od[j + 1] = 49; od[j + 2] = 49; od[j + 3] = 175; }
+      else if (m) { s.en++; s.esx += i % R; s.esy += (i / R) | 0; od[j] = 59; od[j + 1] = 111; od[j + 2] = 224; od[j + 3] = 175; }
+      { const pd = pod[p.id]; pd[j] = od[j]; pd[j + 1] = od[j + 1]; pd[j + 2] = od[j + 2]; pd[j + 3] = od[j + 3]; }
+      break;
+    }
+    if (m && !inPart) outside++;
+  }
+  const t = offscreen(); t.getContext('2d').putImageData(out, 0, 0);
+  const tg = offscreen(); tg.getContext('2d').putImageData(new ImageData(og, R, R), 0, 0);
+  const parts = {}; for (const id in pod) { const c = offscreen(); c.getContext('2d').putImageData(new ImageData(pod[id], R, R), 0, 0); parts[id] = c; }
+  S.checkImgs = { all: t, green: tg, parts, hasGreen: og.some((v, k) => k % 4 === 3 && v) };
+  kx.clearRect(0, 0, W, W); kx.drawImage(t, 0, 0, W, W);
+  S.check = true; cCheck.hidden = false; $('check').classList.add('on');
+
+  const rows = [];
+  for (const p of targets) {
+    const s = stat[p.id]; let msg;
+    if (!p.ref) msg = s.mine ? 'painted; the engine has no reference for this part yet' : 'the engine has no reference for this part yet';
+    else if (!s.ref && !s.mine) msg = 'no shadow is needed here with this light ✓';
+    else if (!s.ref) msg = 'no shadow is expected here with this light, but you painted some';
+    else if (!s.mine) msg = 'nothing painted yet; the reference has shadow here';
+    else msg = `you covered ${Math.round(100 * s.both / s.ref)}% of the reference shadow; ${Math.round(100 * (s.mine - s.both) / s.mine)}% of your paint goes beyond it`;
+    rows.push(`<div class="row"><b style="color:${p.color}">${p.name}</b><span>${msg}</span></div>`);
+  }
+  if (!S.focus && mineAll && outside / mineAll > 0.05) rows.push(`<div class="row"><b>Outside</b><span>${Math.round(100 * outside / mineAll)}% of your paint is outside every part</span></div>`);
+  rows.push('<div class="row small mut"><span class="sw" style="background:#2f9e44"></span>matches <span class="sw" style="background:#e03131"></span>missing <span class="sw" style="background:#3b6fe0"></span>extra</div>');
+  const fb = $('feedback'); fb.innerHTML = rows.join(''); fb.hidden = false;
+  S.lastCheck = stat;
+  return stat;
+}
+$('check').onclick = () => { if (S.check) clearCheck(); else runCheck(); };
+
+// ------------------------------------------------------------------ save
+function composite() {
+  const c = document.createElement('canvas'); c.width = c.height = W; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, W);
+  if (S.flat) x.drawImage(S.flat, 0, 0, W, W);
+  x.globalCompositeOperation = 'multiply'; x.drawImage(cShadow, 0, 0); x.globalCompositeOperation = 'source-over';
+  if (S.line) x.drawImage(S.line, 0, 0, W, W);
+  return c;
+}
+// what was painted on each part (a layer each), in the order the learner first touched them
+function partStats() {
+  const counts = {}, order = [];
+  for (const op of S.ops) {
+    if (op.k === 'clear') continue;
+    const id = op.part || 'all'; counts[id] = (counts[id] || 0) + 1;
+    if (!order.includes(id)) order.push(id);
+  }
+  return { counts, order };
+}
+function partShadows(order) {
+  const out = {};
+  for (const id of order) {
+    const c = document.createElement('canvas'); c.width = c.height = W;
+    replayTo(c.getContext('2d'), (op) => (op.part || 'all') === id || (op.k === 'clear' && !op.part));
+    out[id] = c.toDataURL('image/png');
+  }
+  return out;
+}
+$('save').onclick = () => {
+  if (!S.name) return;
+  const ps = partStats(), shown = {};
+  for (const p of S.parts) shown[p.id] = !S.hidden[p.id];
+  send({ type: 'save', name: S.name, light: { ...S.light }, ops: S.ops.length, tool_counts: S.counts, guide: S.guide, regions_shown: shown,
+         focus: S.focus, part_counts: ps.counts, part_order: ps.order, part_shadows: partShadows(ps.order),
+         seconds: Math.round((Date.now() - S.t0) / 1000), shadow: cShadow.toDataURL('image/png'), composite: composite().toDataURL('image/png') });
+};
+
+// ------------------------------------------------------------------ light dial (same maths as canvas.html)
+const dial = $('dial'), dc = dial.getContext('2d'), DR = 200, DC = 220;
+let lightLast = 0, lightTimer = null, dialDrag = false;
+const DIRS = ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'top', 'upper right'];
+function lightWords() {
+  const d = DIRS[Math.round(S.light.az / 45) % 8], e = S.light.el;
+  const a = e < 25 ? 'from the side, low angle' : e < 55 ? 'angled' : 'near the front';
+  return { dir: d, ang: a };
+}
+function updateLightText() {
+  const w = lightWords();
+  $('lightName').textContent = w.dir; $('lightText').textContent = `${w.dir} · ${w.ang} (${Math.round(S.light.el)}°)`;
+}
+function renderDial(dc) {
+  dc.clearRect(0, 0, 440, 440);
+  dc.fillStyle = '#efe9df'; dc.beginPath(); dc.arc(DC, DC, DR, 0, 7); dc.fill();
+  dc.strokeStyle = '#cfc7b8'; dc.lineWidth = 2;
+  [DR, DR * .66, DR * .33].forEach((r) => { dc.beginPath(); dc.arc(DC, DC, r, 0, 7); dc.stroke(); });
+  dc.fillStyle = '#8a8272'; dc.font = '26px sans-serif'; dc.textAlign = 'center'; dc.fillText('front', DC, DC + 9);
+  const r = DR * (85 - S.light.el) / 75, a = S.light.az * Math.PI / 180, x = DC + r * Math.cos(a), y = DC + r * Math.sin(a);
+  dc.strokeStyle = 'rgba(217,121,43,.5)'; dc.lineWidth = 5; dc.beginPath(); dc.moveTo(DC, DC); dc.lineTo(x, y); dc.stroke();
+  const g = 0.35 + 0.65 * S.light.it; dc.fillStyle = `rgb(255,${Math.round(150 + 90 * g)},${Math.round(40 + 60 * g)})`;
+  dc.beginPath(); dc.arc(x, y, 30, 0, 7); dc.fill(); dc.strokeStyle = '#d9792b'; dc.lineWidth = 5; dc.stroke();
+}
+const bdial = $('bdial'), bdc = bdial.getContext('2d');
+function drawDial() {
+  renderDial(dc); updateLightText();
+  if (S.mode === 'rounds') {
+    bdc.setTransform(0.5, 0, 0, 0.5, 0, 0); renderDial(bdc); bdc.setTransform(1, 0, 0, 1, 0, 0);
+    const w = lightWords(); $('bDir').textContent = w.dir; $('bAng').textContent = `${w.ang} · ${Math.round(S.light.el)}°`;
+  }
+  drawArrow();
+}
+function sendLight(final) {
+  const now = performance.now();
+  if (!final && now - lightLast < 33) {
+    if (!lightTimer) lightTimer = setTimeout(() => { lightTimer = null; sendLight(true); }, 33 - (now - lightLast));
+    return;
+  }
+  lightLast = now;
+  send({ type: 'light', az: S.light.az, el: S.light.el, intensity: S.light.it, t: Date.now() });
+}
+function setLight(az, el, it, final) {
+  S.light.az = ((az % 360) + 360) % 360; S.light.el = Math.max(10, Math.min(85, el)); if (it != null) S.light.it = it;
+  $('int').value = S.light.it; $('vInt').textContent = S.light.it.toFixed(2);
+  drawDial(); sendLight(!!final);
+}
+function dialFromPointer(e) {
+  if (S.mode === 'rounds') return;
+  const b = dial.getBoundingClientRect(), k = 440 / b.width;
+  const dx = (e.clientX - b.left) * k - DC, dy = (e.clientY - b.top) * k - DC;
+  setLight(Math.atan2(dy, dx) * 180 / Math.PI, 85 - 75 * Math.min(1, Math.hypot(dx, dy) / DR), null, false);
+}
+dial.addEventListener('pointerdown', (e) => { dialDrag = true; dial.setPointerCapture(e.pointerId); dialFromPointer(e); });
+dial.addEventListener('pointermove', (e) => { if (dialDrag) dialFromPointer(e); });
+dial.addEventListener('pointerup', () => { dialDrag = false; sendLight(true); });
+dial.addEventListener('pointercancel', () => { dialDrag = false; });
+$('int').addEventListener('input', (e) => S.mode !== 'rounds' && setLight(S.light.az, S.light.el, +e.target.value, false));
+const PRESETS = [['Top left', 225, 45], ['Top', 270, 50], ['Top right', 315, 45], ['Left', 180, 35], ['Right', 0, 35], ['Low, from right', 0, 15]];
+for (const [label, az, el] of PRESETS) {
+  const b = document.createElement('button'); b.textContent = label; b.onclick = () => S.mode !== 'rounds' && setLight(az, el, null, true); $('presets').appendChild(b);
+}
+
+
+// ------------------------------------------------------------------ what each group sees
+// Free mode: everything. Rounds, group A: score + red / green / blue + the answer picture. Group B: plus arrow, explanation, by-part view, second try.
+// Test: unseen lights, no answer, no arrow, no score on screen.
+function feat() {
+  if (S.mode === 'free') return { arrow: true, why: true, views: true, retry: true };
+  const test = !!(S.round && S.round.test), b = S.cond === 'B' && !test;
+  return { arrow: b, why: b, views: b, retry: b };
+}
+
+// ------------------------------------------------------------------ the light as an arrow on the picture
+function arrowLine(c, x0, y0, x1, y1, col, w, dash) {
+  const a = Math.atan2(y1 - y0, x1 - x0), hl = w * 2.8, hw = w * 1.6, ca = Math.cos(a), sa = Math.sin(a);
+  for (const [st, lw] of [['#fff', w + 9], [col, w]]) {
+    c.strokeStyle = c.fillStyle = st; c.lineWidth = lw; c.lineCap = c.lineJoin = 'round'; c.setLineDash(dash && st === col ? dash : []);
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1 - ca * hl * 0.7, y1 - sa * hl * 0.7); c.stroke(); c.setLineDash([]);
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 - ca * hl + sa * hw, y1 - sa * hl - ca * hw); c.lineTo(x1 - ca * hl - sa * hw, y1 - sa * hl + ca * hw); c.closePath();
+    c.fill(); c.lineWidth = st === '#fff' ? 9 : 2; c.stroke();
+  }
+}
+function sunIcon(c, x, y, r) {
+  c.save(); c.translate(x, y); c.lineCap = 'round';
+  for (const [st, lw] of [['#fff', 15], ['#f59f00', 8]]) {
+    c.strokeStyle = st; c.lineWidth = lw;
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a) * (r + 9), Math.sin(a) * (r + 9)); c.lineTo(Math.cos(a) * (r + 27), Math.sin(a) * (r + 27)); c.stroke(); }
+  }
+  c.beginPath(); c.arc(0, 0, r, 0, 7); c.fillStyle = '#ffd43b'; c.fill(); c.lineWidth = 11; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 5; c.strokeStyle = '#f08c00'; c.stroke();
+  c.restore();
+}
+function drawArrow() {
+  arx.clearRect(0, 0, W, W);
+  const R0 = S.mode === 'rounds' ? S.round : null;
+  if (!R0 && !$('arrowOn').checked) return;
+  if (R0 && (R0.summary || !feat().arrow)) return;
+  const a = S.light.az * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], c = S.faceC || [W / 2, W * 0.45];
+  const k = 0.35 + 0.65 * Math.cos(S.light.el * Math.PI / 180), clamp = (v) => Math.max(70, Math.min(W - 70, v));
+  const sx = clamp(c[0] + u[0] * 0.46 * W * k), sy = clamp(c[1] + u[1] * 0.46 * W * k), ex = c[0] + u[0] * 0.12 * W * k, ey = c[1] + u[1] * 0.12 * W * k;
+  const d = Math.hypot(ex - sx, ey - sy) || 1, ux = (ex - sx) / d, uy = (ey - sy) / d;
+  arx.save(); arx.globalAlpha = 0.8;
+  arrowLine(arx, sx + ux * 56, sy + uy * 56, ex, ey, '#f08c00', 13);
+  sunIcon(arx, sx, sy, 28);
+  if (R0 && R0.phase === 'reveal' && R0.view !== 'mine') {                       // after the reveal: where the shadow goes
+    const L = 0.2 * W;
+    arrowLine(arx, c[0] - u[0] * 30, c[1] - u[1] * 30, c[0] - u[0] * L, c[1] - u[1] * L, '#5f3dc4', 10, [18, 14]);
+    if (R0.view === 'bypart') { arx.restore(); return; }                          // the part labels need the space
+    arx.font = 'bold 34px -apple-system, system-ui, sans-serif'; arx.textAlign = 'center'; arx.lineJoin = 'round';
+    const tx = Math.max(150, Math.min(W - 150, c[0] - u[0] * (L + 20))), ty = Math.max(40, Math.min(W - 20, c[1] - u[1] * (L + 20) - 26 * (u[1] >= 0 ? 0 : -1)));
+    arx.lineWidth = 8; arx.strokeStyle = '#fff'; arx.strokeText('shadow', tx, ty); arx.fillStyle = '#5f3dc4'; arx.fillText('shadow', tx, ty);
+  }
+  arx.restore();
+}
+$('arrowOn').onchange = drawArrow;
+
+// ------------------------------------------------------------------ what went wrong, in words
+const niceDir = (w) => (w === 'below' ? 'bottom' : w);
+const dirWord = (dx, dy) => niceDir(DIRS[((Math.round(Math.atan2(dy, dx) * 180 / Math.PI / 45) % 8) + 8) % 8]);
+function partCentroid(p) {
+  if (p.cx == null) { let sx = 0, sy = 0, n = 0; for (let i = 0; i < R * R; i++) if (p.mask[i]) { sx += i % R; sy += (i / R) | 0; n++; } p.cx = n ? sx / n : R / 2; p.cy = n ? sy / n : R / 2; }
+}
+function diagnose(targets, stat, r) {
+  const a = r.az * Math.PI / 180, u = [Math.cos(a), Math.sin(a)];
+  const lightDir = niceDir(DIRS[Math.round(r.az / 45) % 8]), shadowDir = niceDir(DIRS[(Math.round(r.az / 45) + 4) % 8]);
+  const how = r.el < 25 ? ', long' : r.el >= 55 ? ', short and tucked under the nose and chin' : '';
+  const rule = `Light from the ${lightDir} → shadows fall toward the ${shadowDir}${how}.`;
+  let html = `<div class="rule">${rule}</div>`; const facts = { light: { dir: lightDir, el: r.el, height: r.el < 25 ? 'low' : r.el >= 55 ? 'high' : 'medium' }, rule, parts: [] };
+  for (const p of targets) {
+    const q = stat[p.id]; if (!q) continue; partCentroid(p);
+    const nm = p.name.toLowerCase(), tag = `<b style="color:${p.color}">${p.name}</b>`;
+    const missFrac = q.ref ? q.mn / q.ref : 0, extraFrac = q.mine ? q.en / q.mine : 0, lines = [];
+    const where = (sx, sy, n) => { const dx = sx / n - p.cx, dy = sy / n - p.cy, mid = Math.hypot(dx, dy) < 22; return { dx, dy, wd: mid ? 'middle' : dirWord(dx, dy), loc: mid ? `the middle of the ${nm}` : `the ${dirWord(dx, dy)} of the ${nm}`, side: dx * u[0] + dy * u[1] }; };
+    let missAt = null, missWhy = null, extraAt = null, extraWhy = null;
+    if (!q.ref && !q.mine) lines.push('no shadow is needed here with this light ✓');
+    if (q.ref && missFrac > 0.3 && q.mn > 150) {
+      const w = where(q.msx, q.msy, q.mn); missAt = w.wd; missWhy = p.id === 'neck' ? 'chin' : p.id === 'hair' ? 'head' : w.side < -8 ? 'away' : 'blocked';
+      lines.push(`you missed shadow on ${w.loc}. ` + (p.id === 'neck' ? 'The chin blocks the light and throws its shadow onto the neck, away from the light.' : p.id === 'hair' ? 'The head blocks the light, so the hair on the side away from the light is in shadow.' : w.side < -8 ? 'That side turns away from the light, so it stays dark.' : 'The nose, the hair or the face edge blocks the light there and casts a shadow.'));
+    }
+    if (q.mine && extraFrac > 0.3 && q.en > 150) {
+      const w = where(q.esx, q.esy, q.en); extraAt = w.wd; extraWhy = w.side > 8 ? 'lit-side' : 'too-far';
+      lines.push(`you shaded ${w.loc}, but ` + (w.side > 8 ? 'that side faces the light, so it stays bright.' : 'the shadow does not reach that far with this light.'));
+    }
+    if (!lines.length && q.ref && q.both / q.ref > 0.7) lines.push('shadow placed well ✓');
+    for (const t of lines) html += `<div class="pr">${tag} ${t}</div>`;
+    const covered = q.ref ? Math.round(100 * q.both / q.ref) : null, extra = q.mine ? Math.round(100 * (q.mine - q.both) / q.mine) : 0;
+    const good = (!q.ref && !q.mine) || (q.ref && q.both / q.ref > 0.7 && extra <= 30 && !missAt && !extraAt);       // the engine's own verdict: the coach may praise only this
+    facts.parts.push({ name: p.name, needed: !!q.ref, covered, extra, scored: SCORE_PARTS.includes(p.id), notes: lines, miss_where: missAt, miss_cause: missWhy, extra_where: extraAt, extra_cause: extraWhy, good });
+  }
+  const hr = facts.parts.find((x) => x.name === 'Hair');
+  if (hr && hr.needed && (hr.covered ?? 0) < 50) facts.hair_tip = 'paint a wide band along the outer edge that faces away from the light, give each hair mass (each bun, each ponytail) its own dark side, and paint blocks that follow the locks, not thin lines';
+  facts.went_well = facts.parts.filter((x) => x.good).map((x) => x.name.toLowerCase() + (x.needed ? ' (shadow placed well)' : ' (no shadow needed, none painted)'));
+  const bad = facts.parts.filter((x) => x.miss_where || x.extra_where).sort((x, y) => (y.scored - x.scored) || ((100 - (y.covered ?? 100) + y.extra) - (100 - (x.covered ?? 100) + x.extra)))[0];
+  if (bad) { const t = (bad.notes || []).find((n) => /^you (missed|shaded)/.test(n)); facts.main_problem = { part: bad.name.toLowerCase(), text: `${bad.name.toLowerCase()}: ${t || ''}` }; }
+  return { html, rule, facts };
+}
+
+// ------------------------------------------------------------------ rounds: the system gives the light, the learner paints the shadow, then the answer is shown
+// simple -> harder: a lower sun throws longer, more detailed shadows. Intensity is fixed so only direction and height change.
+const ROUNDS = [{ az: 315, el: 45 }, { az: 225, el: 45 }, { az: 0, el: 35 }, { az: 180, el: 35 }, { az: 0, el: 15 }];
+const TESTS = [{ az: 270, el: 45 }, { az: 45, el: 35 }, { az: 135, el: 35 }];     // lights the learner has not seen in the rounds
+const LIGHTS = () => (S.round && S.round.test ? TESTS : ROUNDS.concat((S.round && S.round.extra) || []));
+const ROUND_IT = 0.7;
+const STUDY = new URLSearchParams(location.search).has('study');   // ?study=1 : hides the upload button, so the study always uses the study face
+const ROUND_FACE = 'vroid2';                               // the one picture used for every round (falls back to the face on screen if it is not in faces/)
+const ROUND_PARTS = ['face', 'neck', 'hair'];              // painted, checked and shown one by one
+const SCORE_PARTS = ['face', 'neck'];                      // the headline score: the parts the engine was checked against Unity ground truth on (hair is the rougher estimate)
+const STARS = [[0.75, 3], [0.6, 2], [0.4, 1]];             // placeholder thresholds, not calibrated on learners
+const roundParts = () => S.parts.filter((p) => p.ref && ROUND_PARTS.includes(p.id));
+const locked = () => S.mode === 'rounds' && !!S.round && S.round.phase === 'reveal';
+const starsOf = (f) => { for (const [t, n] of STARS) if (f >= t) return '★'.repeat(n) + '☆'.repeat(3 - n); return '☆☆☆'; };
+const roundWords = (r) => { const sv = { az: S.light.az, el: S.light.el }; S.light.az = r.az; S.light.el = r.el; const w = lightWords(); S.light.az = sv.az; S.light.el = sv.el; return `${w.dir}, ${w.ang} (${r.el}°)`; };
+
+function ensureRoundFace(test) {                          // rounds: the learner's own face if they uploaded one; the test always uses the study face
+  const want = test || STUDY || !S.myFace ? ROUND_FACE : S.myFace;
+  if (S.name !== want && [...$('faceSel').options].some((o) => o.value === want)) { $('faceSel').value = want; selectFace(want); }
+}
+const curMode = () => (S.mode === 'free' ? 'free' : S.round && S.round.test ? 'test' : 'rounds');
+function setMode(m) {
+  if (m === curMode()) return;
+  if (m === 'free') {
+    S.mode = 'free'; const f = S.freeWork; S.round = null;
+    document.body.classList.remove('rounds'); $('roundCard').hidden = true; $('lightCard').classList.remove('locked'); $('lightBadge').hidden = true; $('refTitle').textContent = 'Reference';
+    S.ops = f.ops; S.redo = f.redo; S.guide = f.guide;
+    resetView(); clearCheck(true); applyGuide(); replay(); buttons(); renderParts(); updateDim(); drawRef();
+    setLight(f.lit.az, f.lit.el, f.lit.it, true);
+  } else {
+    if (S.mode === 'free') {
+      if (!S.name) { toast('Wait for the face to load'); return; }
+      ensureRoundFace(m === 'test');
+      S.freeWork = { ops: S.ops, redo: S.redo, guide: S.guide, lit: { ...S.light } };
+      S.mode = 'rounds';
+      document.body.classList.add('rounds'); $('roundCard').hidden = false; $('lightCard').classList.add('locked'); $('lightBadge').hidden = false; $('refTitle').textContent = 'Answer';
+    }
+    ensureRoundFace(m === 'test');
+    S.round = { i: 0, phase: 'paint', t0: Date.now(), results: [], summary: false, test: m === 'test' };
+    startRound(0);
+  }
+  document.querySelectorAll('#modeSeg button').forEach((x) => x.classList.toggle('on', x.dataset.mode === curMode()));
+}
+document.querySelectorAll('#modeSeg button').forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+
+// ------------------------------------------------------------------ memory of the session: what the learner keeps getting wrong (counted by the engine, worded by the coach)
+const dirIdx = (w) => DIRS.indexOf(w === 'bottom' ? 'below' : w);
+const lightDirWord = (az) => niceDir(DIRS[((Math.round(az / 45) % 8) + 8) % 8]);
+const heightWord = (el) => (el < 25 ? 'low' : el >= 55 ? 'high' : 'medium');
+function histEntry(res, facts) {
+  return { round: res.round, attempt: res.attempt, az: res.az, el: res.el, score: res.score, light: `${lightDirWord(res.az)}, ${res.el} deg`, parts: facts.parts.map((p) => ({ name: p.name, scored: p.scored, covered: p.covered, extra: p.extra, miss_where: p.miss_where, miss_cause: p.miss_cause, extra_where: p.extra_where, extra_cause: p.extra_cause })) };
+}
+const histNotes = (h) => h.parts.filter((p) => p.scored).map((p) => `${p.name.toLowerCase()}: ` + (p.miss_where ? `missed ${p.miss_where}` : '') + (p.miss_where && p.extra_where ? ', ' : '') + (p.extra_where ? `extra ${p.extra_where}` : '') + (!p.miss_where && !p.extra_where ? 'no big miss' : ''));
+function recurringOf(H) {           // H: first-try entries. A (part, kind, place) that shows up in at least 2 of them and in at least half
+  const n = H.length, m = new Map();
+  for (const h of H) {
+    const seen = new Set();
+    for (const p of h.parts) for (const [kind, where] of [['missed', p.miss_where], ['extra', p.extra_where]]) {
+      if (!where) continue; const k = `${p.name}|${kind}|${where}`; if (seen.has(k)) continue; seen.add(k);
+      const e = m.get(k) || { part: p.name, kind, where, count: 0 }; e.count++; m.set(k, e);
+    }
+  }
+  return [...m.values()].filter((e) => e.count >= 2 && 2 * e.count >= n).sort((a, b) => b.count - a.count || (SCORE_PARTS.includes(b.part.toLowerCase()) - SCORE_PARTS.includes(a.part.toLowerCase())))
+    .map((e) => ({ ...e, of: n, text: `${e.kind === 'missed' ? 'missed shadow on' : 'painted extra shadow on'} the ${e.where} of the ${e.part.toLowerCase()} in ${e.count} of ${n} rounds` }));
+}
+function pickNext(R0) {
+  const H = (R0.hist || []).filter((h) => h.attempt === 1), rec = recurringOf(H), done = new Set(LIGHTS().map((l) => `${l.az}/${l.el}`));
+  const avg = H.length ? H.reduce((a, h) => a + h.score, 0) / H.length : 0.5, base = avg < 0.5 ? 45 : avg < 0.7 ? 35 : 25;
+  const els = [base, ...[45, 35, 25, 15].filter((e) => e !== base)], freeEl = (az) => els.find((e) => !done.has(`${az}/${e}`));
+  let want = null, pat = null, why;
+  const scoredRec = rec.filter((e) => SCORE_PARTS.includes(e.part.toLowerCase())), pool = scoredRec.length ? scoredRec : rec;     // the mistakes that cost score come first; hair only if nothing else repeats
+  if (pool.length) {
+    pat = pool[0];
+    if (pat.where !== 'middle') { const i = dirIdx(pat.where); want = [pat.kind === 'missed' ? (i + 4) % 8 : i]; }          // missed on the right -> the light must come from the left so the shadow falls there
+    else want = pat.part === 'Neck' ? [6, 7, 5] : [0, 4, 7, 5];                                                              // a miss in the middle: the chin (neck) or the nose (face) needs a light from above or from the side
+  } else { const worst = [...H].sort((a, b) => a.score - b.score)[0]; want = [((worst ? Math.round(worst.az / 45) : 0) + 4) % 8]; }   // nothing repeated: the opposite of the hardest light so far
+  let az = null, el = null;
+  for (const start of want) for (let k = 0; k < 8 && az == null; k++) for (const sgn of (k ? [1, -1] : [1])) { const a = (((start + sgn * k) % 8) + 8) % 8 * 45, e = freeEl(a); if (e != null) { az = a; el = e; break; } }
+  if (az == null) { az = 0; el = 25; }
+  const dir = lightDirWord(az), rule = `Light from the ${dir} → shadows fall toward the ${lightDirWord(az + 180)}.`;
+  if (pat && pat.kind === 'missed') why = `You ${pat.text}. With a light from the ${dir} the shadow falls toward the ${lightDirWord(az + 180)}, so you practise exactly that place.`;
+  else if (pat) why = `You ${pat.text}. With a light from the ${dir} that side stays bright, so you practise keeping it clear.`;
+  else why = `No mistake was repeated. This is a light from a new direction${el < 45 ? ', lower than before,' : ''} so you can test what you learned.`;
+  return { az, el, why, pattern: pat ? pat.text : null, facts: { pattern: pat ? pat.text : null, light: { dir, el, height: heightWord(el) }, rule, reason: why } };
+}
+
+window.__pickNext = pickNext;                       // for the tests
+
+// ------------------------------------------------------------------ AI coach: a language model words the engine's facts (server: coach.py)
+let coachSeq = 0;
+try { const l = localStorage.getItem('coachLang'); if (l) $('coachLang').value = l; } catch (e) {}
+function coachHide() { coachSeq++; $('rCoach').hidden = true; }
+function coachAsk(facts, kind = 'explain') {
+  const seq = ++coachSeq, box = $('rCoach'); S.coachFacts = facts; S.coachKind = kind;
+  box.hidden = false; $('coachText').textContent = ''; $('coachState').textContent = 'thinking…';
+  fetch('/api/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ facts, kind, lang: $('coachLang').value, participant: ($('pid').value || '').trim() || null }) })
+    .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+    .then(({ ok, j }) => {
+      if (seq !== coachSeq) return;
+      if (ok && j.text) { $('coachText').textContent = j.text; $('coachState').textContent = ''; }
+      else { $('coachText').textContent = ''; $('coachState').textContent = 'AI coach offline: the explanation above is rule-based'; console.warn('coach:', j && j.error); }
+    })
+    .catch((e) => { if (seq === coachSeq) { $('coachText').textContent = ''; $('coachState').textContent = 'AI coach offline: the explanation above is rule-based'; } });
+}
+$('coachLang').onchange = () => { try { localStorage.setItem('coachLang', $('coachLang').value); } catch (e) {} if (S.coachFacts && !$('rCoach').hidden) coachAsk(S.coachFacts, S.coachKind); };
+
+// ------------------------------------------------------------------ upload your own face: SAM 3 finds face / neck / hair, the engine does the rest
+if (STUDY) $('upload').hidden = true;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function upShow(info, busy) { $('upModal').hidden = false; $('upInfo').textContent = info; $('upProg').hidden = !busy; }
+function upFail(msg) { upShow('Could not use this picture: ' + msg, false); $('upImgs').hidden = true; $('upUse').hidden = true; $('upAgain').hidden = false; $('upWarn').textContent = ''; }
+function upDone(j) {
+  upShow('Check the parts. Wrong? Choose another picture (one character, facing the viewer, clear background works best).', false);
+  if (j.preview_parts) $('upParts').src = 'data:image/jpeg;base64,' + j.preview_parts;
+  $('upShadow').src = 'data:image/jpeg;base64,' + j.preview_shadow; $('upImgs').hidden = false;
+  $('upWarn').textContent = (j.warnings || []).join(' '); $('upUse').hidden = false; $('upAgain').hidden = false; S.upJob = j;
+}
+async function uploadFace(file) {
+  $('upImgs').hidden = true; $('upUse').hidden = true; $('upAgain').hidden = true; $('upWarn').textContent = ''; upShow('Uploading…', true);
+  let j;
+  try { const r = await fetch('/api/upload_face', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); j = await r.json(); if (!r.ok) return upFail(j.error || 'upload failed'); }
+  catch (e) { return upFail('the server cannot be reached'); }
+  for (let i = 0; i < 400; i++) {
+    await sleep(1500);
+    let st; try { st = await (await fetch('/api/upload_status/' + j.job)).json(); } catch (e) { continue; }
+    if (st.state === 'error') return upFail(st.msg);
+    if (st.state === 'done') return upDone(st);
+    if (st.msg) $('upInfo').textContent = st.msg;
+  }
+  upFail('it took too long');
+}
+$('upload').onclick = () => $('upFile').click();
+$('upAgain').onclick = () => $('upFile').click();
+$('upFile').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) uploadFace(f); };
+$('upClose').onclick = () => { $('upModal').hidden = true; };
+$('upUse').onclick = () => {
+  const j = S.upJob; if (!j) return;
+  $('upModal').hidden = true; S.myFace = j.name; setFaceOptions(j.names);           // only the list: one single face request follows (selectFace)
+  if (S.mode === 'rounds') setMode('free');               // leave a running round / test first, then go back in on the new face
+  $('faceSel').value = j.name; selectFace(j.name); toast('Now practise on your face: Rounds');
+  setMode('rounds');
+};
+
+// ------------------------------------------------------------------ create a character: sketch -> AI picture -> (the upload route) SAM 3 parts -> shadow practice
+if (STUDY) $('genBtn').hidden = true;
+const G = { ctx: null, undo: [], strokes: 0, tool: 'pen', pen: false, seed: 42, timer: null, busy: false, again: false, last: null, drawing: false };
+window.__G = G;                                      // for the tests
+function genInit() { const c = $('genSketch'); G.ctx = c.getContext('2d', { willReadFrequently: true }); G.ctx.fillStyle = '#fff'; G.ctx.fillRect(0, 0, 512, 512); G.ctx.lineCap = G.ctx.lineJoin = 'round'; }
+function genQueue(ms) { clearTimeout(G.timer); G.timer = setTimeout(genRun, ms); }
+async function genRun() {
+  if (!G.strokes) return;
+  if (G.busy) { G.again = true; return; }
+  G.busy = true; G.again = false; $('genState').textContent = 'The AI is drawing…'; $('genUse').disabled = true;
+  try {
+    const r = await fetch('/api/gen_face', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: $('genSketch').toDataURL('image/png'), prompt: $('genPrompt').value, seed: G.seed }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
+    G.last = j.image; $('genOut').src = 'data:image/png;base64,' + j.image; $('genOut').hidden = false; $('genEmpty').hidden = true;
+    $('genState').textContent = `Done in ${(j.ms / 1000).toFixed(1)} s. Keep drawing to change it, or press "Another version".`;
+  } catch (e) { $('genState').textContent = 'Could not draw: ' + (e.message || e); }
+  G.busy = false; $('genUse').disabled = !G.last;
+  if (G.again) genRun();
+}
+(function () {
+  const c = $('genSketch'), pos = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 512 / r.width, (e.clientY - r.top) * 512 / r.height]; };
+  c.addEventListener('pointerdown', (e) => {
+    if (!G.ctx) genInit();
+    if (e.pointerType === 'pen') G.pen = true;
+    if (e.pointerType === 'touch' && G.pen) return;                 // palm rejection: once the pencil is used, fingers do not draw
+    e.preventDefault(); c.setPointerCapture(e.pointerId); G.drawing = true; clearTimeout(G.timer);
+    G.undo.push(G.ctx.getImageData(0, 0, 512, 512)); if (G.undo.length > 25) G.undo.shift();
+    const [x, y] = pos(e); G.ctx.strokeStyle = G.tool === 'pen' ? '#000' : '#fff'; G.ctx.lineWidth = G.tool === 'pen' ? 4 : 26;
+    G.ctx.beginPath(); G.ctx.moveTo(x, y); G.ctx.lineTo(x + 0.01, y + 0.01); G.ctx.stroke();
+  });
+  c.addEventListener('pointermove', (e) => { if (!G.drawing) return; e.preventDefault(); const [x, y] = pos(e); G.ctx.lineTo(x, y); G.ctx.stroke(); G.ctx.beginPath(); G.ctx.moveTo(x, y); });
+  const up = () => { if (!G.drawing) return; G.drawing = false; if (G.tool === 'pen') G.strokes++; genQueue(1200); };         // the AI draws after a short pause
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+})();
+$('genBtn').onclick = () => { if (!G.ctx) genInit(); $('genModal').hidden = false; };
+$('genClose').onclick = () => { $('genModal').hidden = true; };
+$('genPen').onclick = () => { G.tool = 'pen'; $('genPen').classList.add('on'); $('genEraser').classList.remove('on'); };
+$('genEraser').onclick = () => { G.tool = 'eraser'; $('genEraser').classList.add('on'); $('genPen').classList.remove('on'); };
+$('genUndo').onclick = () => { if (!G.undo.length) return; G.ctx.putImageData(G.undo.pop(), 0, 0); G.strokes = Math.max(0, G.strokes - 1); if (G.strokes) genQueue(1200); };
+$('genClear').onclick = () => { if (!G.ctx) genInit(); G.ctx.fillStyle = '#fff'; G.ctx.fillRect(0, 0, 512, 512); G.undo = []; G.strokes = 0; G.last = null; clearTimeout(G.timer); $('genOut').hidden = true; $('genEmpty').hidden = false; $('genUse').disabled = true; $('genState').textContent = ''; };
+$('genAgain').onclick = () => { if (!G.strokes) { $('genState').textContent = 'Draw something first.'; return; } G.seed = Math.floor(Math.random() * 2147483647); genRun(); };
+$('genPrompt').addEventListener('change', () => genRun());
+$('genUse').onclick = () => {
+  if (!G.last) return;
+  const bin = atob(G.last), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  $('genModal').hidden = true; uploadFace(new File([u], 'character.png', { type: 'image/png' }));        // the same route as an uploaded picture
+};
+
+function updateDots() {
+  const R0 = S.round; if (!R0) return;
+  $('rDots').innerHTML = LIGHTS().map((_, k) => `<i class="${R0.results[k] ? 'done' : k === R0.i && !R0.summary ? 'cur' : ''}"></i>`).join('');
+}
+function startRound(i) {
+  const r = LIGHTS()[i]; S.round.i = i; S.round.phase = 'paint'; S.round.t0 = Date.now(); S.round.summary = false; S.round.attempt = 1; S.round.view = 'overlay';
+  S.ops = []; S.redo = []; S.counts = {};
+  S.active = ROUND_PARTS[0]; S.hidden = {}; renderParts();      // every round starts on the face, so the scored parts are not forgotten
+  S.guide = 'off'; resetView(); clearCheck(true); applyGuide(); $('lightBadge').hidden = false;
+  setLight(r.az, r.el, ROUND_IT, true);                   // the dial moves to the round's light and stays there
+  replay(); buttons(); updateDim(); drawRef(); updateDots();
+  const test = !!S.round.test;
+  $('rTitle').textContent = `${test ? 'Test' : 'Round'} ${i + 1} / ${LIGHTS().length}` + (r.pick ? " · coach's pick" : '');
+  $('condRow').hidden = test; for (const b of $('condSeg').children) { b.disabled = i > 0 || S.round.results.length > 0; b.classList.toggle('on', b.dataset.c === S.cond); }
+  $('rReveal').textContent = test ? 'Done' : 'Reveal the answer';
+  $('rLight').textContent = `light: ${roundWords(r)}`;
+  $('rTask').textContent = 'The sun and arrow show where the light comes from. Paint the shadow it would cast on the face, the neck and the hair (one part at a time). Face and neck make up your score; the hair is for practice. Then reveal the answer.';
+  if (test) $('rTask').textContent = 'Paint the shadow for this light from what you have learned. No answer and no arrow this time. Then press Done.';
+  if (r.pick) $('rTask').textContent = `Coach's pick: ${r.pick.why} ` + $('rTask').textContent;
+  $('rReveal').hidden = false; $('rNext').hidden = true; $('rPick').hidden = true; $('rScore').hidden = true; $('rRetry').hidden = true; $('rWhy').hidden = true; $('rHair').hidden = true; coachHide(); drawArrow();
+  if (r.pick) coachAsk(r.pick.facts, 'pick');
+}
+
+function pidMissing() {       // asks once for a participant ID; pressing the button again goes on without one
+  if (($('pid').value || '').trim() || S.pidAsked) return false;
+  S.pidAsked = true; $('pid').focus(); toast('No participant ID. Enter one, or press again to go on without'); return true;
+}
+function reveal(tries = 0) {
+  const R0 = S.round, r = LIGHTS()[R0.i];
+  const pl = S.polysLight;
+  if (!pl || Math.abs(pl.az - r.az) > 1 || Math.abs(pl.el - r.el) > 1) {      // the answer for this light has not arrived yet
+    if (tries === 6) sendLight(true);                                          // still nothing after 1.5 s: ask again
+    if (tries < 20) { setTimeout(() => S.round === R0 && R0.phase === 'paint' && reveal(tries + 1), 250); return; }
+    toast('The reference has not arrived: check the connection'); return;
+  }
+  const targets = roundParts();
+  if (!targets.length) { toast('Reference not loaded yet'); return; }
+  if (!S.ops.length && S.polys.some((q) => ROUND_PARTS.includes(q.region))) { toast('Paint the shadow first, then reveal'); return; }
+  { const pc = partStats().counts; if (S.ops.length && !SCORE_PARTS.some((id) => pc[id] || pc.all)) { S.active = SCORE_PARTS[0]; renderParts(); updateDim(); replay(); drawRef(); toast('Face and neck make up your score: paint them first'); return; } }
+  if (pidMissing()) return;
+  R0.phase = 'reveal'; for (const b of $('condSeg').children) b.disabled = true;      // the group cannot change once a round has been answered
+  const secs = Math.round((Date.now() - R0.t0) / 1000);
+  S.guide = 'side'; applyGuide(); drawRef();
+  const stat = runCheck(targets);
+  let ref = 0, mine = 0, both = 0; const per = {};
+  for (const p of targets) { const q = stat[p.id]; if (SCORE_PARTS.includes(p.id)) { ref += q.ref; mine += q.mine; both += q.both; } per[p.id] = q.ref + q.mine ? +(2 * q.both / (q.ref + q.mine)).toFixed(3) : 1; }
+  const f1 = ref + mine ? 2 * both / (ref + mine) : 1;       // pixel F1 (Dice) of the learner's shadow against the reference, over face + neck (hair is shown and saved separately)
+  const res = { round: R0.i + 1, az: r.az, el: r.el, score: +f1.toFixed(3), per_part: per, covered: ref ? +(both / ref).toFixed(3) : null, extra: mine ? +((mine - both) / mine).toFixed(3) : 0, seconds: secs, ops: S.ops.length, attempt: R0.attempt || 1 };
+  if (res.attempt === 1) R0.results[R0.i] = res; else R0.results[R0.i].retry = { score: res.score, covered: res.covered, extra: res.extra, seconds: res.seconds, ops: res.ops };
+  $('rReveal').hidden = true; $('rNext').hidden = false; $('rNext').textContent = R0.i + 1 < LIGHTS().length ? 'Next round →' : 'Finish'; $('rRetry').hidden = res.attempt > 1 || !feat().retry;
+  $('rTask').textContent = 'Green = you matched it, red = you missed it, blue = extra. The Answer picture shows the reference shadow.';
+  updateDots();
+  const sc = $('rScore'); sc.hidden = false;
+  const lines = targets.map((p) => { const q = stat[p.id]; return `<div class="pr"><b style="color:${p.color}">${p.name}</b>${q.ref ? 'covered ' + Math.round(100 * q.both / q.ref) + '%' : 'no shadow needed'}${q.mine ? ', extra ' + Math.round(100 * (q.mine - q.both) / q.mine) + '%' : ''}${SCORE_PARTS.includes(p.id) ? '' : ' <span class="mut">(not in the total)</span>'}</div>`; }).join('');
+  let msg = f1 >= 0.75 ? 'Great shadow!' : f1 >= 0.6 ? 'Close!' : f1 >= 0.4 ? 'Getting there' : (feat().retry ? 'Compare with the answer and try again' : 'Compare with the answer');
+  if (res.attempt > 1) { const f0 = R0.results[R0.i].score, d = Math.round(100 * (f1 - f0)); msg = `Second try: ${Math.round(100 * f0)} → ${Math.round(100 * f1)} (${d >= 0 ? '+' : ''}${d})`; }
+  sc.innerHTML = `<div class="row"><span class="score" id="rNum">${Math.round(100 * f1)}</span><span id="rStars" style="font-size:22px">${starsOf(f1)}</span><span class="mut small">covered ${res.covered == null ? '–' : Math.round(100 * res.covered) + '%'} · extra ${Math.round(100 * res.extra)}% · ${secs}s</span></div><div class="msg">${msg}</div>${lines}`;
+  $('viewSeg').hidden = !feat().views; document.querySelectorAll('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'overlay'));
+  if (feat().why) {
+    const why = diagnose(targets, stat, r); R0.tip = why.rule; $('rWhy').innerHTML = why.html; $('rWhy').hidden = false;
+    { const hh = why.facts.parts.find((x) => x.name === 'Hair'); $('rHair').hidden = !hh; $('rHair').open = !!(hh && hh.needed && (hh.covered ?? 0) < 50); }
+    const prev = (R0.hist || []).filter((h) => h.round !== res.round || h.attempt !== res.attempt);       // a re-reveal of the same attempt does not count twice
+    const entry = histEntry(res, why.facts); R0.hist = prev.concat([entry]);
+    const first = R0.hist.filter((h) => h.attempt === 1);
+    const earlier = first.filter((h) => h.round !== res.round);
+    coachAsk({ ...why.facts, score: Math.round(100 * f1), attempt: res.attempt, round: res.round, face_kind: /^my_/.test(S.name) ? 'uploaded' : 'vroid',
+               history: earlier.map((h) => ({ round: h.round, light: h.light, score: Math.round(100 * h.score), notes: histNotes(h) })),
+               recurring: recurringOf(first).map((e) => e.text) });
+  }
+  if (feat().views) buildChips(R0);
+  playReveal(R0, Math.round(100 * f1)); drawArrow();
+  const ps = partStats();
+  send({ type: 'save', name: S.name, mode: 'rounds', participant: ($('pid').value || '').trim() || null, condition: S.cond, phase: 'train', adaptive: R0.i >= ROUNDS.length || undefined, round: res, light: { az: r.az, el: r.el, it: ROUND_IT }, ops: S.ops.length, tool_counts: S.counts, guide: 'off', regions_shown: {},
+         focus: S.focus, part_counts: ps.counts, part_order: ps.order, part_shadows: partShadows(ps.order), seconds: secs,
+         shadow: cShadow.toDataURL('image/png'), composite: composite().toDataURL('image/png') });
+}
+const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+function resetView() {
+  if (S.round) S.round.anim = (S.round.anim || 0) + 1;
+  cShadow.style.visibility = ''; cCheck.style.mixBlendMode = ''; $('viewSeg').hidden = true; $('partChips').hidden = true;
+}
+// Mine / Answer / Overlay on the canvas after the reveal
+const polyArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a / 2; };
+const polyCentre = (pts) => { let a = 0, cx = 0, cy = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], f = x0 * y1 - x1 * y0; a += f; cx += (x0 + x1) * f; cy += (y0 + y1) * f; } a /= 2; return a ? [cx / (6 * a), cy / (6 * a)] : pts[0]; };
+function showView(v) {
+  const R0 = S.round; if (!R0 || !S.checkImgs) return;
+  R0.anim = (R0.anim || 0) + 1; R0.view = v; drawArrow();
+  document.querySelectorAll('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  const hide = R0.hide || {}, plain = v === 'answer' || v === 'bypart';
+  cShadow.style.visibility = plain ? 'hidden' : '';
+  cCheck.style.mixBlendMode = v === 'answer' ? 'multiply' : '';
+  kx.clearRect(0, 0, W, W);
+  if (v === 'mine') { cCheck.hidden = true; return; }
+  cCheck.hidden = false;
+  const shownParts = roundParts().filter((p) => !hide[p.id]);
+  if (v === 'answer') { kx.fillStyle = SHADOW_CSS; for (const q of S.polys) if (shownParts.some((p) => p.id === q.region)) { polyPath(kx, q, 2); kx.fill('evenodd'); } }
+  else if (v === 'bypart') {
+    for (const p of shownParts) {
+      const mine = S.polys.filter((q) => q.region === p.id); if (!mine.length) continue;
+      kx.save(); kx.globalAlpha = 0.62; kx.fillStyle = p.color; for (const q of mine) { polyPath(kx, q, 2); kx.fill('evenodd'); }
+      kx.globalAlpha = 1; kx.strokeStyle = p.color; kx.lineWidth = 4; for (const q of mine) { polyPath(kx, q, 2); kx.stroke(); } kx.restore();
+    }
+    kx.font = 'bold 34px -apple-system, system-ui, sans-serif'; kx.textAlign = 'center'; kx.textBaseline = 'middle'; kx.lineJoin = 'round';
+    for (const p of shownParts) {                                     // one label per part, on its biggest shadow block
+      const big = S.polys.filter((q) => q.region === p.id).sort((a, b) => Math.abs(polyArea(b.poly)) - Math.abs(polyArea(a.poly)))[0]; if (!big) continue;
+      const [cx, cy] = polyCentre(big.poly); kx.lineWidth = 9; kx.strokeStyle = '#fff'; kx.strokeText(p.name.toUpperCase(), cx * 2, cy * 2); kx.fillStyle = p.color; kx.fillText(p.name.toUpperCase(), cx * 2, cy * 2);
+    }
+  } else for (const p of shownParts) if (S.checkImgs.parts[p.id]) kx.drawImage(S.checkImgs.parts[p.id], 0, 0, W, W);
+}
+function buildChips(R0) {
+  R0.hide = {}; const box = $('partChips'); box.innerHTML = '';
+  for (const p of roundParts()) {
+    const has = S.polys.some((q) => q.region === p.id);
+    const b = document.createElement('button'); b.className = 'on'; b.dataset.part = p.id;
+    b.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color};margin-right:6px"></span>${p.name}${has ? '' : ' (no shadow)'}`;
+    b.onclick = () => { R0.hide[p.id] = !R0.hide[p.id]; b.classList.toggle('on', !R0.hide[p.id]); showView(R0.view || 'overlay'); };
+    box.appendChild(b);
+  }
+  box.hidden = false;
+}
+document.querySelectorAll('#viewSeg button').forEach((b) => b.onclick = () => showView(b.dataset.v));
+// the reveal: what you got right lights up first, then the misses and extras appear; the score counts up
+function playReveal(R0, target) {
+  const id = R0.anim = (R0.anim || 0) + 1; R0.view = 'overlay';
+  const num = $('rNum'), stars = $('rStars');
+  if (reduced() || !S.checkImgs) return;
+  num.textContent = '0'; stars.style.opacity = 0; stars.style.transform = 'scale(.6)';
+  const t0 = performance.now(), dur = 900;
+  const tick = (t) => {
+    if (S.round !== R0 || R0.anim !== id) return;
+    const k = Math.min(1, (t - t0) / dur); num.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
+    if (k < 1) requestAnimationFrame(tick); else { stars.style.opacity = 1; stars.style.transform = 'none'; }
+  };
+  requestAnimationFrame(tick);
+  if (!S.checkImgs.hasGreen) return;                       // nothing matched: show everything at once
+  kx.clearRect(0, 0, W, W); kx.drawImage(S.checkImgs.green, 0, 0, W, W);
+  cCheck.animate([{ opacity: 0, filter: 'brightness(2.4) saturate(1.5)' }, { opacity: 1, filter: 'none' }], { duration: 500, easing: 'ease-out' });
+  setTimeout(() => {
+    if (S.round !== R0 || R0.anim !== id || R0.phase !== 'reveal') return;
+    kx.clearRect(0, 0, W, W); kx.drawImage(S.checkImgs.all, 0, 0, W, W);
+    cCheck.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 400 });
+  }, 950);
+}
+function chartSvg(res) {
+  const n = res.length, w = 320, h = 130, l = 30, r = 12, t = 14, b = 26, iw = w - l - r, ih = h - t - b;
+  const x = (i) => l + (n > 1 ? i * iw / (n - 1) : iw / 2), y = (v) => t + (1 - v) * ih;
+  let g = '';
+  for (const v of [0, 0.5, 1]) g += `<line x1="${l}" x2="${w - r}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-dasharray="${v === 0 ? '' : '3 3'}"/><text x="${l - 5}" y="${y(v) + 3}" text-anchor="end">${100 * v}</text>`;
+  const pts = res.map((q, i) => `${x(i)},${y(q.score)}`).join(' ');
+  const dots = res.map((q, i) => `<circle cx="${x(i)}" cy="${y(q.score)}" r="4.5" style="fill:var(--accent)"/><text x="${x(i)}" y="${y(q.score) - 8}" text-anchor="middle" style="fill:var(--ink)">${Math.round(100 * q.score)}</text><text x="${x(i)}" y="${h - 8}" text-anchor="middle">R${q.round}</text>`).join('');
+  const hollow = res.map((q, i) => q.retry ? `<circle cx="${x(i)}" cy="${y(q.retry.score)}" r="4" fill="none" style="stroke:var(--accent)" stroke-width="2"/>` : '').join('');
+  return `<svg id="rChart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Score per round">${g}<polyline points="${pts}" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${hollow}${dots}</svg>`;
+}
+function finishTest() {
+  const R0 = S.round, r = LIGHTS()[R0.i];
+  if (!S.ops.length) { toast('Paint the shadow first, then press Done'); return; }
+  if (pidMissing()) return;
+  R0.phase = 'reveal';
+  const secs = Math.round((Date.now() - R0.t0) / 1000), res = { round: R0.i + 1, az: r.az, el: r.el, seconds: secs, ops: S.ops.length, attempt: 1, score: null };
+  R0.results[R0.i] = res; updateDots();
+  const ps = partStats();
+  send({ type: 'save', name: S.name, mode: 'rounds', phase: 'test', participant: ($('pid').value || '').trim() || null, condition: S.cond, round: res, light: { az: r.az, el: r.el, it: ROUND_IT }, ops: S.ops.length, tool_counts: S.counts, guide: 'off', regions_shown: {},
+         focus: S.focus, part_counts: ps.counts, part_order: ps.order, part_shadows: partShadows(ps.order), seconds: secs, shadow: cShadow.toDataURL('image/png'), composite: composite().toDataURL('image/png') });
+  $('rReveal').hidden = true; $('rNext').hidden = false; $('rNext').textContent = R0.i + 1 < LIGHTS().length ? 'Next light →' : 'Finish';
+  $('rTask').textContent = 'Saved. The test does not show an answer.';
+}
+$('rReveal').onclick = () => (S.round && S.round.test ? finishTest() : reveal());
+for (const b of $('condSeg').children) b.onclick = () => { if (b.disabled) return; S.cond = b.dataset.c; for (const x of $('condSeg').children) x.classList.toggle('on', x === b); drawArrow(); };
+$('rRetry').onclick = () => {
+  const R0 = S.round; if (!R0 || R0.phase !== 'reveal' || R0.summary) return;
+  R0.attempt = 2; R0.phase = 'paint'; R0.t0 = Date.now(); R0.view = 'overlay';
+  S.ops = []; S.redo = []; S.counts = {}; S.active = ROUND_PARTS[0]; S.hidden = {}; renderParts();
+  S.guide = 'off'; resetView(); clearCheck(true); applyGuide();
+  replay(); buttons(); updateDim(); drawRef(); drawArrow();
+  $('rTask').textContent = 'Same light, answer hidden. Paint it again using what you just saw. ' + (R0.tip || '');
+  $('rReveal').hidden = false; $('rNext').hidden = true; $('rRetry').hidden = true; $('rScore').hidden = true; $('rWhy').hidden = true; $('rHair').hidden = true; coachHide();
+};
+$('rPick').onclick = () => {
+  const R0 = S.round; if (!R0 || !R0.summary || STUDY || R0.test) return;
+  const p = pickNext(R0); R0.extra = (R0.extra || []).concat([{ az: p.az, el: p.el, pick: p }]);
+  R0.summary = false; startRound(LIGHTS().length - 1);
+};
+$('rNext').onclick = () => {
+  const R0 = S.round;
+  if (R0.summary) { S.round = { i: 0, phase: 'paint', t0: Date.now(), results: [], summary: false, test: R0.test }; startRound(0); return; }
+  if (R0.i + 1 < LIGHTS().length) { startRound(R0.i + 1); return; }
+  if (R0.test) {                                              // the test ends without any score on screen
+    R0.summary = true; R0.phase = 'reveal'; updateDots(); resetView(); clearCheck(true);
+    $('rTitle').textContent = 'Test finished'; $('rTask').textContent = 'Thank you! All lights are saved.'; $('rScore').hidden = true; $('rWhy').hidden = true; $('rHair').hidden = true; coachHide(); $('rRetry').hidden = true;
+    $('rNext').textContent = 'Start over'; $('rReveal').hidden = true;
+    S.ops = []; S.redo = []; replay(); buttons(); S.guide = 'off'; applyGuide(); $('lightBadge').hidden = true; drawArrow();
+    return;
+  }
+  // after the last round: a summary, then play again
+  R0.summary = true; R0.phase = 'reveal';
+  const rows = R0.results.map((x) => `<tr><td>Round ${x.round}</td><td>${roundWords(x)}</td><td><b>${Math.round(100 * x.score)}</b></td><td>${starsOf(x.score)}</td><td class="mut">${x.retry ? 'retry ' + Math.round(100 * x.retry.score) : ''}</td></tr>`).join('');
+  const avg = R0.results.reduce((a, x) => a + x.score, 0) / R0.results.length;
+  updateDots();
+  resetView();
+  $('rTitle').textContent = 'All rounds done'; $('rLight').textContent = `average ${Math.round(100 * avg)}`;
+  $('rTask').textContent = `Average score ${Math.round(100 * avg)} (first tries). Filled dots: first try; hollow dots: second try. The light gets lower in the later rounds, so they are harder.`;
+  $('rWhy').hidden = true; $('rHair').hidden = true; coachHide(); $('rRetry').hidden = true;
+  $('rScore').innerHTML = `${chartSvg(R0.results)}<table>${rows}</table>`; $('rScore').hidden = false;
+  clearCheck(true); R0.phase = 'paint'; cCheck.hidden = true; $('feedback').hidden = true;
+  $('rNext').textContent = 'Play again'; $('rReveal').hidden = true;
+  $('rPick').hidden = STUDY || !feat().why || !(R0.hist || []).some((h) => h.attempt === 1);                // the coach's pick is not part of the study: the study lights stay fixed
+  S.ops = []; S.redo = []; replay(); buttons(); S.guide = 'off'; applyGuide(); $('lightBadge').hidden = true; drawArrow();      // clean canvas behind the summary
+  R0.phase = 'reveal';
+};
+
+// ------------------------------------------------------------------ start
+drawBase(); drawLine(); drawRef(); drawDial(); buttons(); applyGuide(); setTool('lasso+'); renderParts();
+connect();
+})();
+</script>
+</body>
+</html>

@@ -11,3 +11,4 @@ trial/
 *.jpg
 
 !faces/*.png
+!docs/img/*.jpg
