@@ -1,0 +1,27 @@
+{
+  "v": 5,
+  "createdOnFiles": { "v": 1, "at": "2026-11-23T12:00:00Z" },
+  "lists": "css",
+  "format": { "v": 1, "shared": ["project/deck.css"] },
+  "title": "Learning to Paint Shadows: Final Presentation",
+  "order": [
+    "cover", "background", "problem", "novel", "system", "flow",
+    "engine", "engine-cast", "engine-face", "demo", "ai-parts", "coach",
+    "eval-engine", "eval-light", "eval-coach", "eval-study",
+    "limits", "next", "summary"
+  ],
+  "sections": {
+    "s1": { "description": "Background and motivation: why shadows, why learners struggle.", "start": "cover" },
+    "s2": { "description": "Problem and focus: no way to check a shadow against the light.", "start": "problem" },
+    "s3": { "description": "What is new: a physics reference, grounded AI, paint-first learning.", "start": "novel" },
+    "s4": { "description": "System overview: iPad, laptop engine, AI parts, one round of play.", "start": "system" },
+    "s5": { "description": "Key functions and demo: engine, demo, AI parts, coach.", "start": "engine" },
+    "s6": { "description": "Evaluation: engine vs Unity truth, coach stress test, study design.", "start": "eval-engine" },
+    "s7": { "description": "Limitations, future work and summary.", "start": "limits" }
+  },
+  "faces": {
+    "space-grotesk": { "family": "Space Grotesk", "href": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400;600&display=swap" },
+    "inter": { "family": "Inter", "href": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400;600&display=swap" }
+  },
+  "designSystems": []
+}

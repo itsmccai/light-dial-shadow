@@ -1,0 +1,37 @@
+<section id="eval-coach">
+<p class="eyebrow">6 · EVALUATION</p>
+<h2 style="margin-bottom:0;">Coach stress test: 1,000 synthetic cases</h2>
+<div style="position:absolute; left:0; top:240px; width:1920px; height:840px;">
+<p class="key" style="position:absolute; left:128px; top:42px; width:600px; font-size:28px; line-height:1.15; color:#1D2733; text-align:left; ">Planted errors caught by the check</p>
+<p style="position:absolute; left:128px; top:78px; width:600px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">106 of 106</p>
+<div style="position:absolute; left:760px; top:48px; width:700px; height:44px; box-sizing:border-box; background:#E7E1D3; border-radius:10px;"></div>
+<div style="position:absolute; left:760px; top:48px; width:700px; height:44px; box-sizing:border-box; background:#0B6E78; border-radius:10px;"></div>
+<p class="key" style="position:absolute; left:1484px; top:48px; width:280px; font-size:36px; line-height:1.25; color:#1D2733; text-align:left; ">106 / 106</p>
+<p class="key" style="position:absolute; left:128px; top:148px; width:600px; font-size:28px; line-height:1.15; color:#1D2733; text-align:left; ">Real answers the check fired on</p>
+<p style="position:absolute; left:128px; top:184px; width:600px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">1 of 1,000</p>
+<div style="position:absolute; left:760px; top:154px; width:700px; height:44px; box-sizing:border-box; background:#E7E1D3; border-radius:10px;"></div>
+<div style="position:absolute; left:760px; top:154px; width:6px; height:44px; box-sizing:border-box; background:#4F5B67; border-radius:10px;"></div>
+<p class="key" style="position:absolute; left:1484px; top:154px; width:280px; font-size:36px; line-height:1.25; color:#1D2733; text-align:left; ">0.1%</p>
+<p class="key" style="position:absolute; left:128px; top:254px; width:600px; font-size:28px; line-height:1.15; color:#1D2733; text-align:left; ">Answers with an unsupported sentence</p>
+<p style="position:absolute; left:128px; top:290px; width:600px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">116 of 1,000</p>
+<div style="position:absolute; left:760px; top:260px; width:700px; height:44px; box-sizing:border-box; background:#E7E1D3; border-radius:10px;"></div>
+<div style="position:absolute; left:760px; top:260px; width:81px; height:44px; box-sizing:border-box; background:#E58A1F; border-radius:10px;"></div>
+<p class="key" style="position:absolute; left:1484px; top:260px; width:280px; font-size:36px; line-height:1.25; color:#1D2733; text-align:left; ">11.6%</p>
+<p class="key" style="position:absolute; left:128px; top:360px; width:600px; font-size:28px; line-height:1.15; color:#1D2733; text-align:left; ">Sentences the facts do not support</p>
+<p style="position:absolute; left:128px; top:396px; width:600px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">121 of 5,401</p>
+<div style="position:absolute; left:760px; top:366px; width:700px; height:44px; box-sizing:border-box; background:#E7E1D3; border-radius:10px;"></div>
+<div style="position:absolute; left:760px; top:366px; width:15px; height:44px; box-sizing:border-box; background:#E58A1F; border-radius:10px;"></div>
+<p class="key" style="position:absolute; left:1484px; top:366px; width:280px; font-size:36px; line-height:1.25; color:#1D2733; text-align:left; ">2.2%</p>
+<p class="key" style="position:absolute; left:128px; top:466px; width:600px; font-size:28px; line-height:1.15; color:#1D2733; text-align:left; ">English answers over the word limit</p>
+<p style="position:absolute; left:128px; top:502px; width:600px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">244 of 402</p>
+</div>
+<div style="position:absolute; left:0; top:240px; width:1920px; height:840px;">
+<div style="position:absolute; left:760px; top:472px; width:700px; height:44px; box-sizing:border-box; background:#E7E1D3; border-radius:10px;"></div>
+<div style="position:absolute; left:760px; top:472px; width:425px; height:44px; box-sizing:border-box; background:#E58A1F; border-radius:10px;"></div>
+<p class="key" style="position:absolute; left:1484px; top:472px; width:280px; font-size:36px; line-height:1.25; color:#1D2733; text-align:left; ">60.7%</p>
+<p class="key" style="position:absolute; left:128px; top:586px; width:1664px; font-size:28px; line-height:1.3; color:#B45F06; text-align:left; ">The check catches planted errors but rarely fires, and the judge still finds unsupported sentences: it is a safety net, not a guarantee.</p>
+<p style="position:absolute; left:128px; top:666px; width:1664px; font-size:24px; line-height:1.25; color:#4F5B67; text-align:left; ">1,000 synthetic cases · coach Claude Haiku 5.5 · judge Claude Sonnet 5.5 · English, Chinese, Japanese · no learners</p>
+</div>
+<p class="foot">Learning to paint shadows · Final presentation</p><p class="pg"></p>
+<aside>Second, the coach. We ran 1,000 synthetic cases through it, with Claude Haiku 5.5 as the coach and a separate judge, Claude Sonnet 5.5, in English, Chinese and Japanese. The program check fired on only 1 of 1,000 answers, and no answer had to be thrown away after the retry. On planted errors, the check caught all 106 of 106, so it works when something is clearly wrong. But the judge still found 2.2 percent of sentences, 121 of 5,401, that the engine facts do not support, and 11.6 percent of answers had at least one such sentence. So the check is a safety net, not a guarantee. Separately, 60.7 percent of English answers exceeded the word limit. These are synthetic cases with no learners, so they tell us about the coach's behaviour, not about learning.</aside>
+</section>
